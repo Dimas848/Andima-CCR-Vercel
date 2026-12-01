@@ -47,31 +47,16 @@ function formatValidator(name?: string | null, role?: string | null, isEn = fals
   return `${cleanName} — ${cleanRole}`;
 }
 
-function FullPageValidationSkeleton() {
+function ValidationContentSkeleton() {
   const { isEn } = useLang();
   return (
     <div
       role="status"
       aria-busy="true"
       aria-label={isEn ? "Loading validation" : "Memuat validasi"}
-      className="-mt-4 space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
+      className="space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
     >
-      {/* 1. Skeleton Judul & Subjudul */}
-      <div className="space-y-2">
-        <div className="h-8 w-44 rounded bg-slate-200" />
-        <div className="h-4 w-72 max-w-full rounded bg-slate-200/80" />
-      </div>
-
-      {/* 2. Skeleton Baris Filter */}
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
-        <div className="min-w-44 flex-1 space-y-2">
-          <div className="h-3 w-16 rounded bg-slate-200" />
-          <div className="h-[42px] w-full rounded-lg bg-slate-200/80" />
-        </div>
-        <div className="h-[42px] w-28 rounded-lg bg-slate-200/80" />
-      </div>
-
-      {/* 3. Skeleton Card Status Periode */}
+      {/* Card Status Periode */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div className="h-5 w-56 rounded bg-slate-200" />
@@ -86,7 +71,7 @@ function FullPageValidationSkeleton() {
         <div className="mt-4 h-10 w-36 rounded-lg bg-slate-200" />
       </div>
 
-      {/* 4. Skeleton 8 Tile KPI (Putih Bersih Tanpa Garis Biru di Atas) */}
+      {/* 8 Tile KPI */}
       <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 8 }).map((_, i) => (
           <div
@@ -100,7 +85,7 @@ function FullPageValidationSkeleton() {
         ))}
       </div>
 
-      {/* 5. Skeleton Tabel Bukti Dokumen */}
+      {/* Tabel Bukti Dokumen */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 h-5 w-72 max-w-full rounded bg-slate-200" />
         <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -121,7 +106,7 @@ function FullPageValidationSkeleton() {
         </div>
       </div>
 
-      {/* 6. Skeleton Tabel Jejak Audit */}
+      {/* Tabel Jejak Audit */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 h-5 w-52 rounded bg-slate-200" />
         <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -248,55 +233,55 @@ export default function ValidationPage() {
         </div>
       )}
 
+      {/* Header & Filter langsung tampil agar LCP < 1 detik */}
+      <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
+            {isEn ? "Validation" : "Validasi"}
+          </h1>
+          <p className="mt-1 text-sm font-medium text-slate-700">
+            {isEn
+              ? "Preview and verification of transaction evidence"
+              : "Pratinjau dan verifikasi bukti transaksi"}
+          </p>
+        </div>
+      </div>
+
+      <Filters
+        {...filter}
+        loading={isLoading || audit.loading}
+        onPeriod={(value) => {
+          filter.setPeriod(value);
+          setNotes("");
+          setSuccessPeriod(null);
+          setError(undefined);
+        }}
+        refresh={() => {
+          filter.reload();
+          result.reload();
+          details.reload();
+          audit.reload();
+          user.reload();
+        }}
+      />
+
+      {loadError && (
+        <LoadState
+          loading={false}
+          error={loadError}
+          onRetry={() => {
+            result.reload();
+            user.reload();
+          }}
+        />
+      )}
+
+      {error && !confirm && <Notice error>{error}</Notice>}
+
       {isLoading && !loadError ? (
-        <FullPageValidationSkeleton />
+        <ValidationContentSkeleton />
       ) : (
         <>
-          {/* Header Halaman (Rapat ke Atas, Tebal & Hitam, Sesuai Figma) */}
-          <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-                {isEn ? "Validation" : "Validasi"}
-              </h1>
-              <p className="mt-1 text-sm font-medium text-slate-700">
-                {isEn
-                  ? "Preview and verification of transaction evidence"
-                  : "Pratinjau dan verifikasi bukti transaksi"}
-              </p>
-            </div>
-          </div>
-
-          <Filters
-            {...filter}
-            loading={isLoading || audit.loading}
-            onPeriod={(value) => {
-              filter.setPeriod(value);
-              setNotes("");
-              setSuccessPeriod(null);
-              setError(undefined);
-            }}
-            refresh={() => {
-              filter.reload();
-              result.reload();
-              details.reload();
-              audit.reload();
-              user.reload();
-            }}
-          />
-
-          {loadError && (
-            <LoadState
-              loading={false}
-              error={loadError}
-              onRetry={() => {
-                result.reload();
-                user.reload();
-              }}
-            />
-          )}
-
-          {error && !confirm && <Notice error>{error}</Notice>}
-
           {!loadError && !filter.period && (
             <Notice>
               {isEn ? "No periods available to review yet." : "Belum ada periode yang dapat diperiksa."}
@@ -484,60 +469,60 @@ export default function ValidationPage() {
               </Card>
             </>
           )}
-
-          {confirm && data && (
-            <Modal
-              title={`${isEn ? "Validate & Lock Data" : "Validasi & Kunci Data"} · ${periodLabel}`}
-              onClose={() => setConfirm(false)}
-              busy={busy}
-            >
-              <Notice>
-                {isEn
-                  ? `Once validated, cost details, document evidence, and the status of this period cannot be modified. Total reviewed cost: ${money(
-                      sum("sum_total_cost")
-                    )} (${issueCount} issues detected).`
-                  : `Setelah disahkan, rincian biaya, bukti dokumen, dan status periode ini tidak dapat diubah. Total biaya yang diperiksa: ${money(
-                      sum("sum_total_cost")
-                    )} (${issueCount} kendala terdeteksi).`}
-              </Notice>
-              <label className="block text-sm font-medium">
-                {isEn ? "Validation notes" : "Catatan pengesahan"}
-                <textarea
-                  className={`${fieldClass} mt-2`}
-                  rows={4}
-                  value={notes}
-                  maxLength={1000}
-                  onChange={(event) => setNotes(event.target.value)}
-                />
-              </label>
-              {error && <Notice error>{error}</Notice>}
-              <div className="flex justify-end gap-3">
-                <button
-                  type="button"
-                  className={secondaryClass}
-                  disabled={busy}
-                  onClick={() => setConfirm(false)}
-                >
-                  {isEn ? "Back" : "Kembali"}
-                </button>
-                <button
-                  type="button"
-                  className={buttonClass}
-                  disabled={busy || !notes.trim()}
-                  onClick={() => void lock()}
-                >
-                  {busy
-                    ? isEn
-                      ? "Validating…"
-                      : "Mengesahkan…"
-                    : isEn
-                    ? "Validate & Lock Data"
-                    : "Validasi & Kunci Data"}
-                </button>
-              </div>
-            </Modal>
-          )}
         </>
+      )}
+
+      {confirm && data && (
+        <Modal
+          title={`${isEn ? "Validate & Lock Data" : "Validasi & Kunci Data"} · ${periodLabel}`}
+          onClose={() => setConfirm(false)}
+          busy={busy}
+        >
+          <Notice>
+            {isEn
+              ? `Once validated, cost details, document evidence, and the status of this period cannot be modified. Total reviewed cost: ${money(
+                  sum("sum_total_cost")
+                )} (${issueCount} issues detected).`
+              : `Setelah disahkan, rincian biaya, bukti dokumen, dan status periode ini tidak dapat diubah. Total biaya yang diperiksa: ${money(
+                  sum("sum_total_cost")
+                )} (${issueCount} kendala terdeteksi).`}
+          </Notice>
+          <label className="block text-sm font-medium">
+            {isEn ? "Validation notes" : "Catatan pengesahan"}
+            <textarea
+              className={`${fieldClass} mt-2`}
+              rows={4}
+              value={notes}
+              maxLength={1000}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+          </label>
+          {error && <Notice error>{error}</Notice>}
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              className={secondaryClass}
+              disabled={busy}
+              onClick={() => setConfirm(false)}
+            >
+              {isEn ? "Back" : "Kembali"}
+            </button>
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={busy || !notes.trim()}
+              onClick={() => void lock()}
+            >
+              {busy
+                ? isEn
+                  ? "Validating…"
+                  : "Mengesahkan…"
+                : isEn
+                ? "Validate & Lock Data"
+                : "Validasi & Kunci Data"}
+            </button>
+          </div>
+        </Modal>
       )}
     </Workspace>
   );

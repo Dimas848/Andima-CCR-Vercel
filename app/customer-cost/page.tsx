@@ -25,35 +25,16 @@ import {
 } from "@/lib/c2-client";
 import { formatPeriodLabel, useLang } from "@/lib/c2-i18n";
 
-function FullPageCustomerCostSkeleton() {
+function CustomerCostContentSkeleton() {
   const { isEn } = useLang();
   return (
     <div
       role="status"
       aria-busy="true"
       aria-label={isEn ? "Loading customer cost" : "Memuat biaya pelanggan"}
-      className="-mt-4 space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
+      className="space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
     >
-      {/* 1. Skeleton Judul & Subjudul */}
-      <div className="space-y-2">
-        <div className="h-8 w-52 rounded bg-slate-200" />
-        <div className="h-4 w-56 rounded bg-slate-200/80" />
-      </div>
-
-      {/* 2. Skeleton Baris Filter (Periode, Perusahaan, Muat Ulang) */}
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="min-w-44 flex-1 space-y-2">
-          <div className="h-3 w-16 rounded bg-slate-200" />
-          <div className="h-[42px] w-full rounded-lg bg-slate-200/80" />
-        </div>
-        <div className="min-w-44 flex-1 space-y-2">
-          <div className="h-3 w-20 rounded bg-slate-200" />
-          <div className="h-[42px] w-full rounded-lg bg-slate-200/80" />
-        </div>
-        <div className="h-[42px] w-28 rounded-lg bg-slate-200/80" />
-      </div>
-
-      {/* 3. Skeleton 8 Tile KPI (Putih Bersih Tanpa Garis Biru di Atas) */}
+      {/* 8 Tile KPI */}
       <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 8 }).map((_, i) => (
           <div
@@ -67,7 +48,7 @@ function FullPageCustomerCostSkeleton() {
         ))}
       </div>
 
-      {/* 4. Skeleton Card Rincian Per Perusahaan */}
+      {/* Tabel Rincian Per Perusahaan */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 h-5 w-48 rounded bg-slate-200" />
         <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -92,7 +73,7 @@ function FullPageCustomerCostSkeleton() {
         </div>
       </div>
 
-      {/* 5. Skeleton Card Rincian Transaksi */}
+      {/* Tabel Rincian Transaksi */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 h-5 w-72 rounded bg-slate-200" />
         <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -150,43 +131,43 @@ export default function CustomerCostPage() {
 
   return (
     <Workspace title="" description="">
+      {/* Header & Filter langsung tampil agar LCP < 1 detik */}
+      <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
+            {isEn ? "Customer Cost" : "Biaya Pelanggan"}
+          </h1>
+          <p className="mt-1 text-sm font-medium text-slate-700">
+            {isEn ? "Cost and transaction details" : "Detail biaya dan transaksi"}
+          </p>
+        </div>
+      </div>
+
+      <Filters
+        {...filter}
+        loading={isLoading}
+        onPeriod={(value) => {
+          filter.setPeriod(value);
+          setDetail(null);
+        }}
+        company={company}
+        companies={allCompanies}
+        onCompany={(value) => {
+          setCompany(value);
+          setDetail(null);
+        }}
+        refresh={() => {
+          filter.reload();
+          all.reload();
+        }}
+      />
+
+      {loadError && <LoadState loading={false} error={loadError} onRetry={all.reload} />}
+
       {isLoading && !loadError ? (
-        <FullPageCustomerCostSkeleton />
+        <CustomerCostContentSkeleton />
       ) : (
         <>
-          {/* Header Halaman (Rapat ke Atas, Tebal & Hitam, Sesuai Figma) */}
-          <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-                {isEn ? "Customer Cost" : "Biaya Pelanggan"}
-              </h1>
-              <p className="mt-1 text-sm font-medium text-slate-700">
-                {isEn ? "Cost and transaction details" : "Detail biaya dan transaksi"}
-              </p>
-            </div>
-          </div>
-
-          <Filters
-            {...filter}
-            loading={isLoading}
-            onPeriod={(value) => {
-              filter.setPeriod(value);
-              setDetail(null);
-            }}
-            company={company}
-            companies={allCompanies}
-            onCompany={(value) => {
-              setCompany(value);
-              setDetail(null);
-            }}
-            refresh={() => {
-              filter.reload();
-              all.reload();
-            }}
-          />
-
-          {loadError && <LoadState loading={false} error={loadError} onRetry={all.reload} />}
-
           {!filter.period && !loadError && (
             <Notice>{isEn ? "No monthly cost data available yet." : "Belum ada data biaya bulanan."}</Notice>
           )}
@@ -261,16 +242,16 @@ export default function CustomerCostPage() {
               </Card>
             </>
           )}
-
-          {detail && data && (
-            <Modal
-              title={`${detail} · ${formatPeriodLabel(filter.period, lang)}`}
-              onClose={() => setDetail(null)}
-            >
-              <SalesTable records={records.filter((row) => row.company_name === detail)} />
-            </Modal>
-          )}
         </>
+      )}
+
+      {detail && data && (
+        <Modal
+          title={`${detail} · ${formatPeriodLabel(filter.period, lang)}`}
+          onClose={() => setDetail(null)}
+        >
+          <SalesTable records={records.filter((row) => row.company_name === detail)} />
+        </Modal>
       )}
     </Workspace>
   );
