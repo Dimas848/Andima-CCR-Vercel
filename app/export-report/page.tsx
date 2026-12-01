@@ -53,20 +53,21 @@ function formatValidationNote(note: string | null | undefined, isEn: boolean): s
   return VALIDATION_NOTE_EN[clean.toLowerCase()] ?? clean;
 }
 
-function formatValidator(name?: string | null, role?: string | null, isEn = false): string {
+function splitValidator(
+  name?: string | null,
+  role?: string | null,
+  isEn = false
+): { name: string; role: string } {
   const cleanName = (name ?? "").trim();
   const cleanRole = (role ?? "").trim();
-  if (!cleanName && !cleanRole) return isEn ? "Not recorded" : "Belum tercatat";
-  if (!cleanRole) {
-    const match = cleanName.match(/^(.+?)\s*\(([^)]+)\)$/);
-    return match ? `${match[1].trim()} — ${match[2].trim()}` : cleanName;
+  if (!cleanName && !cleanRole) {
+    return { name: isEn ? "Not recorded" : "Belum tercatat", role: "" };
   }
-  if (!cleanName) return cleanRole;
-  const strippedName = cleanName.replace(/\s*\([^)]*\)\s*$/, "").trim();
-  if (cleanName.toLowerCase().includes(cleanRole.toLowerCase())) {
-    return strippedName ? `${strippedName} — ${cleanRole}` : cleanName;
+  const match = cleanName.match(/^(.+?)\s*\(([^)]+)\)$/);
+  if (match) {
+    return { name: match[1].trim(), role: cleanRole || match[2].trim() };
   }
-  return `${cleanName} — ${cleanRole}`;
+  return { name: cleanName || cleanRole, role: cleanName ? cleanRole : "" };
 }
 
 function formatReportStatus(status: string, isEn: boolean): string {
@@ -126,7 +127,6 @@ function ReportContentSkeleton() {
       aria-label={isEn ? "Loading report" : "Memuat laporan"}
       className="space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
     >
-      {/* Pengesahan Periode */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div className="h-5 w-44 rounded bg-slate-200" />
@@ -142,7 +142,6 @@ function ReportContentSkeleton() {
         </div>
       </div>
 
-      {/* 3 Card Pratinjau Tabel */}
       {[4, 5, 3].map((rowCount, cardIdx) => (
         <div key={cardIdx} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-4 h-5 w-72 max-w-full rounded bg-slate-200" />
@@ -196,6 +195,11 @@ export default function ReportPage() {
   const isLoading = filter.loading || result.loading;
   const loadError = filter.error || result.error || options.error;
   const isValidated = Boolean(result.data?.validation?.is_validated);
+  const validator = splitValidator(
+    result.data?.validation?.validated_by,
+    result.data?.validation?.validated_by_role,
+    isEn
+  );
 
   async function download(format: "xlsx" | "csv", previous?: ReportHistory) {
     if (busy || (!previous && !isValidated)) return;
@@ -283,13 +287,13 @@ export default function ReportPage() {
         />
       )}
 
-      {/* Header & Filter langsung tampil agar LCP < 1 detik */}
+      {/* Header & Filter langsung tampil agar LCP < 0,2 detik */}
       <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
             {isEn ? "Report" : "Laporan"}
           </h1>
-          <p className="mt-1 text-sm font-medium text-slate-700">
+          <p className="mt-1 text-sm font-medium text-slate-700 sm:text-base">
             {isEn
               ? "Generate and download Excel & CSV reports for analysis and audit"
               : "Buat dan unduh laporan Excel untuk kebutuhan analisis dan audit"}
@@ -366,11 +370,10 @@ export default function ReportPage() {
                     <dt className="text-[11px] font-medium text-slate-500">
                       {isEn ? "Validated by" : "Disahkan oleh"}
                     </dt>
-                    <dd className="mt-1 text-xs font-medium text-slate-900">
-                      {formatValidator(
-                        result.data.validation?.validated_by,
-                        result.data.validation?.validated_by_role,
-                        isEn
+                    <dd className="mt-1 space-y-0.5">
+                      <p className="text-xs font-semibold text-slate-900">{validator.name}</p>
+                      {validator.role && (
+                        <p className="text-[11px] leading-tight text-slate-500">{validator.role}</p>
                       )}
                     </dd>
                   </div>

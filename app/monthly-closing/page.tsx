@@ -34,17 +34,21 @@ import {
 } from "@/lib/c2-client";
 import { formatPeriodLabel, formatTimestamp, useLang } from "@/lib/c2-i18n";
 
-function formatValidator(name?: string | null, role?: string | null, isEn = false): string {
+function splitValidator(
+  name?: string | null,
+  role?: string | null,
+  isEn = false
+): { name: string; role: string } {
   const cleanName = (name ?? "").trim();
   const cleanRole = (role ?? "").trim();
-  if (!cleanName && !cleanRole) return isEn ? "Not recorded" : "Belum tercatat";
-  if (!cleanRole) return cleanName;
-  if (!cleanName) return cleanRole;
-  const strippedName = cleanName.replace(/\s*\([^)]*\)\s*$/, "").trim();
-  if (cleanName.toLowerCase().includes(cleanRole.toLowerCase())) {
-    return strippedName ? `${strippedName} — ${cleanRole}` : cleanName;
+  if (!cleanName && !cleanRole) {
+    return { name: isEn ? "Not recorded" : "Belum tercatat", role: "" };
   }
-  return `${cleanName} — ${cleanRole}`;
+  const match = cleanName.match(/^(.+?)\s*\(([^)]+)\)$/);
+  if (match) {
+    return { name: match[1].trim(), role: cleanRole || match[2].trim() };
+  }
+  return { name: cleanName || cleanRole, role: cleanName ? cleanRole : "" };
 }
 
 function ValidationContentSkeleton() {
@@ -151,6 +155,11 @@ export default function ValidationPage() {
   const loadError = filter.error || result.error;
   const locked = Boolean(data?.validation?.is_validated);
   const periodLabel = formatPeriodLabel(filter.period, lang);
+  const validator = splitValidator(
+    data?.validation?.validated_by,
+    data?.validation?.validated_by_role,
+    isEn
+  );
 
   useEffect(() => {
     if (!successPeriod) return;
@@ -229,13 +238,13 @@ export default function ValidationPage() {
         </div>
       )}
 
-      {/* Header & Filter langsung tampil agar LCP < 1 detik */}
+      {/* Header & Filter langsung tampil agar LCP < 0,2 detik */}
       <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
             {isEn ? "Validation" : "Validasi"}
           </h1>
-          <p className="mt-1 text-sm font-medium text-slate-700">
+          <p className="mt-1 text-sm font-medium text-slate-700 sm:text-base">
             {isEn
               ? "Preview, verification, and locking of monthly transaction evidence"
               : "Pratinjau, verifikasi, dan penguncian bukti transaksi bulanan"}
@@ -309,11 +318,10 @@ export default function ValidationPage() {
                         <dt className="text-[11px] font-medium text-slate-500">
                           {isEn ? "Validated by" : "Disahkan oleh"}
                         </dt>
-                        <dd className="mt-1 text-xs font-medium text-slate-900">
-                          {formatValidator(
-                            data.validation?.validated_by,
-                            data.validation?.validated_by_role,
-                            isEn
+                        <dd className="mt-1 space-y-0.5">
+                          <p className="text-xs font-semibold text-slate-900">{validator.name}</p>
+                          {validator.role && (
+                            <p className="text-[11px] leading-tight text-slate-500">{validator.role}</p>
                           )}
                         </dd>
                       </div>
