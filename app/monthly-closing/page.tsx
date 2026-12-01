@@ -56,7 +56,6 @@ function ValidationContentSkeleton() {
       aria-label={isEn ? "Loading validation" : "Memuat validasi"}
       className="space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
     >
-      {/* Card Status Periode */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div className="h-5 w-56 rounded bg-slate-200" />
@@ -71,7 +70,6 @@ function ValidationContentSkeleton() {
         <div className="mt-4 h-10 w-36 rounded-lg bg-slate-200" />
       </div>
 
-      {/* 8 Tile KPI */}
       <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 8 }).map((_, i) => (
           <div
@@ -85,7 +83,6 @@ function ValidationContentSkeleton() {
         ))}
       </div>
 
-      {/* Tabel Bukti Dokumen */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 h-5 w-72 max-w-full rounded bg-slate-200" />
         <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -106,7 +103,6 @@ function ValidationContentSkeleton() {
         </div>
       </div>
 
-      {/* Tabel Jejak Audit */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 h-5 w-52 rounded bg-slate-200" />
         <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -151,8 +147,8 @@ export default function ValidationPage() {
   const [successPeriod, setSuccessPeriod] = useState<string | null>(null);
 
   const data = result.data;
-  const isLoading = filter.loading || result.loading || user.loading;
-  const loadError = filter.error || result.error || user.error;
+  const isLoading = filter.loading || result.loading;
+  const loadError = filter.error || result.error;
   const locked = Boolean(data?.validation?.is_validated);
   const periodLabel = formatPeriodLabel(filter.period, lang);
 
@@ -241,8 +237,8 @@ export default function ValidationPage() {
           </h1>
           <p className="mt-1 text-sm font-medium text-slate-700">
             {isEn
-              ? "Preview and verification of transaction evidence"
-              : "Pratinjau dan verifikasi bukti transaksi"}
+              ? "Preview, verification, and locking of monthly transaction evidence"
+              : "Pratinjau, verifikasi, dan penguncian bukti transaksi bulanan"}
           </p>
         </div>
       </div>
@@ -294,7 +290,7 @@ export default function ValidationPage() {
                 title={`${isEn ? "Period Status" : "Status Periode"} · ${periodLabel}`}
                 action={<Status validated={locked} />}
               >
-                <p className="text-sm text-slate-600">
+                <p className="text-xs text-slate-600 sm:text-sm">
                   {totalDocs > 0
                     ? isEn
                       ? `${totalDocs} uploaded ${totalDocs === 1 ? "document" : "documents"} recorded, covering ${number(
@@ -308,12 +304,12 @@ export default function ValidationPage() {
 
                 {locked ? (
                   <div className="mt-4 space-y-4">
-                    <dl className="grid gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-4 text-sm sm:grid-cols-3">
+                    <dl className="grid gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-3">
                       <div>
-                        <dt className="text-xs font-medium text-slate-500">
+                        <dt className="text-[11px] font-medium text-slate-500">
                           {isEn ? "Validated by" : "Disahkan oleh"}
                         </dt>
-                        <dd className="mt-1 font-medium text-slate-900">
+                        <dd className="mt-1 text-xs font-medium text-slate-900">
                           {formatValidator(
                             data.validation?.validated_by,
                             data.validation?.validated_by_role,
@@ -322,18 +318,18 @@ export default function ValidationPage() {
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-medium text-slate-500">
+                        <dt className="text-[11px] font-medium text-slate-500">
                           {isEn ? "Validated at" : "Waktu pengesahan"}
                         </dt>
-                        <dd className="mt-1 font-medium text-slate-900">
+                        <dd className="mt-1 text-xs font-medium text-slate-900">
                           {formatTimestamp(data.validation?.validated_at, lang)}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-medium text-slate-500">
+                        <dt className="text-[11px] font-medium text-slate-500">
                           {isEn ? "Notes" : "Catatan"}
                         </dt>
-                        <dd className="mt-1 font-medium text-slate-900">
+                        <dd className="mt-1 text-xs font-medium text-slate-900">
                           {data.validation?.validation_notes || (isEn ? "No notes" : "Tidak ada catatan")}
                         </dd>
                       </div>
@@ -347,7 +343,9 @@ export default function ValidationPage() {
                   </div>
                 ) : (
                   <div className="mt-4">
-                    {user.data?.canValidate ? (
+                    {user.loading ? (
+                      <div className="h-10 w-44 animate-[pulse_1.2s_ease-in-out_infinite] rounded-lg bg-slate-200" />
+                    ) : user.data?.canValidate ? (
                       <button
                         type="button"
                         className={buttonClass}
@@ -487,9 +485,11 @@ export default function ValidationPage() {
                   sum("sum_total_cost")
                 )} (${issueCount} kendala terdeteksi).`}
           </Notice>
-          <label className="block text-sm font-medium">
+          <label htmlFor="validation-notes" className="block text-sm font-medium">
             {isEn ? "Validation notes" : "Catatan pengesahan"}
             <textarea
+              id="validation-notes"
+              name="validation_notes"
               className={`${fieldClass} mt-2`}
               rows={4}
               value={notes}

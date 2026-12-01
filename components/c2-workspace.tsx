@@ -392,6 +392,7 @@ function SearchCombobox({
 }) {
   const { isEn } = useLang();
   const inputId = useId();
+  const fieldName = label.toLowerCase().replace(/[^a-z0-9]+/g, "_") || "search";
   const boxRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [searchText, setSearchText] = useState("");
@@ -426,6 +427,7 @@ function SearchCombobox({
         <Search size={15} className="pointer-events-none absolute left-3 text-slate-400" />
         <input
           id={inputId}
+          name={fieldName}
           type="text"
           role="combobox"
           aria-expanded={open}
@@ -547,6 +549,7 @@ export function Filters({
   loading?: boolean;
 }) {
   const { lang, isEn } = useLang();
+  const periodId = useId();
   const options = [...new Set([period, ...periods].filter(Boolean))];
   const companyOptions = [...new Map((companies ?? []).map((row) => [row.company_name, row])).values()].map(
     (row) => ({
@@ -564,9 +567,11 @@ export function Filters({
 
   return (
     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
-      <label className="min-w-44 flex-1 text-xs font-semibold text-slate-600">
+      <label htmlFor={periodId} className="min-w-44 flex-1 text-xs font-semibold text-slate-600">
         {isEn ? "Period" : "Periode"}
         <select
+          id={periodId}
+          name="period"
           className={`${fieldClass} mt-1.5 h-[42px]`}
           value={period}
           disabled={loading && !options.length}

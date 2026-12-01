@@ -361,12 +361,12 @@ export default function ReportPage() {
                 title={isEn ? "Period Validation" : "Pengesahan Periode"}
                 action={<Status validated={isValidated} />}
               >
-                <dl className="grid gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-4 text-sm sm:grid-cols-3">
+                <dl className="grid gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-3">
                   <div>
-                    <dt className="text-xs font-medium text-slate-500">
+                    <dt className="text-[11px] font-medium text-slate-500">
                       {isEn ? "Validated by" : "Disahkan oleh"}
                     </dt>
-                    <dd className="mt-1 font-medium text-slate-900">
+                    <dd className="mt-1 text-xs font-medium text-slate-900">
                       {formatValidator(
                         result.data.validation?.validated_by,
                         result.data.validation?.validated_by_role,
@@ -375,18 +375,18 @@ export default function ReportPage() {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-medium text-slate-500">
+                    <dt className="text-[11px] font-medium text-slate-500">
                       {isEn ? "Validated at" : "Waktu pengesahan"}
                     </dt>
-                    <dd className="mt-1 font-medium text-slate-900">
+                    <dd className="mt-1 text-xs font-medium text-slate-900">
                       {formatTimestamp(result.data.validation?.validated_at, lang)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-medium text-slate-500">
+                    <dt className="text-[11px] font-medium text-slate-500">
                       {isEn ? "Notes" : "Catatan"}
                     </dt>
-                    <dd className="mt-1 font-medium text-slate-900">
+                    <dd className="mt-1 text-xs font-medium text-slate-900">
                       {formatValidationNote(result.data.validation?.validation_notes, isEn)}
                     </dd>
                   </div>

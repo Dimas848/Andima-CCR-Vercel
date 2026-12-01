@@ -204,6 +204,67 @@ function SuccessToast({
   );
 }
 
+function DataUploadContentSkeleton() {
+  const { isEn } = useLang();
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={isEn ? "Loading data upload" : "Memuat unggah data"}
+      className="space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
+    >
+      {/* Skeleton Card Kalender & Dropzone (Struktur & tinggi identik agar CLS = 0) */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 h-5 w-28 rounded bg-slate-200" />
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <div className="h-3.5 w-32 rounded bg-slate-200/80" />
+            <div className="h-[42px] w-[210px] rounded-lg bg-slate-200/80" />
+          </div>
+          <div className="flex min-h-[54px] flex-col items-end justify-end space-y-2">
+            <div className="h-4 w-48 rounded bg-slate-200/80" />
+            <div className="h-6 w-28 rounded-md bg-slate-200" />
+          </div>
+        </div>
+
+        {/* Slot Notice Statis agar tidak ada pergeseran saat status Terkunci/Terbuka muncul */}
+        <div className="h-[46px] w-full rounded-lg border border-sky-200/70 bg-sky-50/70" />
+
+        <div className="mt-4 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 p-8 text-center">
+          <div className="mx-auto mb-3 h-9 w-9 rounded-full bg-slate-200" />
+          <div className="mx-auto h-5 w-72 max-w-full rounded bg-slate-200" />
+          <div className="mx-auto mb-4 mt-2.5 h-4 w-80 max-w-full rounded bg-slate-200/70" />
+          <div className="mx-auto h-10 w-32 rounded-lg bg-slate-200" />
+          <div className="mx-auto mt-3 h-5 w-44 rounded bg-slate-200/50" />
+        </div>
+
+        <div className="mt-4 h-4 w-5/6 rounded bg-slate-200/70" />
+      </div>
+
+      {/* Skeleton Card Riwayat Unggahan */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 h-5 w-52 rounded bg-slate-200" />
+        <div className="overflow-hidden rounded-lg border border-slate-200">
+          <div className="grid grid-cols-7 gap-4 bg-slate-50 px-4 py-3">
+            {Array.from({ length: 7 }).map((_, i) => (
+              <div key={i} className="h-3.5 rounded bg-slate-200" />
+            ))}
+          </div>
+          <div className="divide-y divide-slate-100">
+            {Array.from({ length: 4 }).map((_, rowIdx) => (
+              <div key={rowIdx} className="grid grid-cols-7 items-center gap-4 px-4 py-3.5">
+                {Array.from({ length: 7 }).map((__, colIdx) => (
+                  <div key={colIdx} className="h-3.5 rounded bg-slate-200/80" />
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface Draft {
   draftId: string;
   upload_id: string;
@@ -249,6 +310,7 @@ export default function DataUploadPage() {
 
   const locked = Boolean(status.data?.validation?.is_validated);
   const isInitialLoading = filter.loading || status.loading || user.loading;
+  const loadError = filter.error || status.error || user.error;
 
   const disabled =
     busy ||
@@ -458,7 +520,7 @@ export default function DataUploadPage() {
         />
       )}
 
-      {/* Header & Dropzone langsung tampil untuk LCP cepat & CLS = 0 */}
+      {/* Header & Filter langsung tampil untuk LCP < 1 detik */}
       <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
@@ -487,31 +549,29 @@ export default function DataUploadPage() {
         }}
       />
 
-      <Card title={isEn ? "Calendar" : "Kalender"}>
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-          <label className="text-xs font-semibold text-slate-600">
-            {isEn ? "Report calendar" : "Kalender laporan"}
-            <input
-              type="month"
-              value={currentMonthValue}
-              max={maxAllowedMonth}
-              className={`${fieldClass} mt-1.5 h-[42px] min-w-[210px]`}
-              disabled={busy || isInitialLoading}
-              onChange={(event) => {
-                if (event.target.value) changePeriod(event.target.value);
-              }}
-            />
-          </label>
+      {isInitialLoading && !loadError ? (
+        <DataUploadContentSkeleton />
+      ) : (
+        <>
+          <Card title={isEn ? "Calendar" : "Kalender"}>
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+              <label htmlFor="report-calendar-month" className="text-xs font-semibold text-slate-600">
+                {isEn ? "Report calendar" : "Kalender laporan"}
+                <input
+                  id="report-calendar-month"
+                  name="report_calendar"
+                  type="month"
+                  value={currentMonthValue}
+                  max={maxAllowedMonth}
+                  className={`${fieldClass} mt-1.5 h-[42px] min-w-[210px]`}
+                  disabled={busy}
+                  onChange={(event) => {
+                    if (event.target.value) changePeriod(event.target.value);
+                  }}
+                />
+              </label>
 
-          {/* Tinggi tetap (min-h-[54px]) mencegah Layout Shift saat data akun/status selesai dimuat */}
-          <div className="flex min-h-[54px] flex-col items-end justify-end text-sm text-slate-500">
-            {isInitialLoading ? (
-              <div className="animate-[pulse_1.2s_ease-in-out_infinite] space-y-2">
-                <div className="h-4 w-48 rounded bg-slate-200" />
-                <div className="ml-auto h-6 w-28 rounded-md bg-slate-200" />
-              </div>
-            ) : (
-              <>
+              <div className="flex min-h-[54px] flex-col items-end justify-end text-sm text-slate-500">
                 {user.data && (
                   <p>
                     {user.data.name} · {user.data.role}
@@ -522,196 +582,202 @@ export default function DataUploadPage() {
                     <Status validated={locked} />
                   </div>
                 )}
-              </>
-            )}
-          </div>
-        </div>
-
-        {(filter.error || status.error || user.error) && (
-          <LoadState
-            loading={false}
-            error={filter.error || status.error || user.error}
-            onRetry={() => {
-              status.reload();
-              user.reload();
-            }}
-          />
-        )}
-
-        {locked && (
-          <Notice>
-            {isEn
-              ? "This period has been validated and locked. New uploads cannot be saved to a locked period."
-              : "Kalender ini telah disahkan dan dikunci. Unggahan baru tidak dapat disimpan pada kalender yang sudah terkunci."}
-          </Notice>
-        )}
-
-        {futureBlocked && (
-          <Notice error>
-            {isEn
-              ? `Period ${formatPeriodLabel(filter.period, lang)} has not started yet. Uploads for future months are locked (maximum allowed period: ${maxAllowedLabel}).`
-              : `Kalender ${formatPeriodLabel(filter.period, lang)} belum berjalan. Sistem mengunci unggahan untuk bulan mendatang (maksimal kalender yang diizinkan: ${maxAllowedLabel}).`}
-          </Notice>
-        )}
-
-        <div
-          onDragOver={(event) => {
-            event.preventDefault();
-            if (!disabled) setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(event) => {
-            event.preventDefault();
-            setDragging(false);
-            if (event.dataTransfer.files.length > 1) {
-              setError(isEn ? "Upload one file at a time." : "Unggah satu berkas setiap kali.");
-            } else {
-              void preview(event.dataTransfer.files[0]);
-            }
-          }}
-          className={`mt-4 rounded-xl border-2 border-dashed p-8 text-center transition-colors ${
-            dragging
-              ? "border-sky-600 bg-sky-100"
-              : disabled
-              ? "border-slate-200 bg-slate-100/70 opacity-75"
-              : "border-slate-300 bg-slate-50"
-          }`}
-        >
-          <UploadCloud className="mx-auto mb-3 text-sky-700" size={36} />
-          <p className="font-semibold text-slate-800">
-            {isEn
-              ? "Drag & drop your Company Sales Report file here"
-              : "Tarik berkas Laporan Penjualan Perusahaan ke sini"}
-          </p>
-          <p className="mb-4 mt-2 text-sm text-slate-500">
-            {isEn
-              ? "CSV or XLSX · max 25 MB · current or past months only"
-              : "CSV atau XLSX · maksimal 25 MB · maksimal periode bulan ini"}
-          </p>
-          <input
-            ref={input}
-            type="file"
-            className="sr-only"
-            accept=".csv,.xlsx"
-            aria-label={isEn ? "Select Company Sales Report" : "Pilih Laporan Penjualan Perusahaan"}
-            disabled={disabled}
-            onChange={(event) => void preview(event.target.files?.[0])}
-          />
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={disabled}
-            onClick={() => input.current?.click()}
-          >
-            {busy ? (isEn ? "Processing…" : "Memproses…") : isEn ? "Choose file" : "Pilih berkas"}
-          </button>
-          {/* Ruang tetap untuk nama berkas agar tidak terjadi pergeseran layout (CLS) */}
-          <p className="mt-3 min-h-[20px] break-all text-sm font-medium text-slate-700">{fileName}</p>
-        </div>
-
-        <p className="mt-4 text-xs leading-relaxed text-slate-500">
-          {isEn
-            ? "Required columns: Period, Job Number, Company, MAWB No., CW, Destination, Invoice Nominal, Tax Base (Sub Total), VAT (11%), WHT PPh 23, Others, DIP IATA, Total Cost, and Profit."
-            : "Kolom wajib: Kalender, Nomor Job, Perusahaan, No. MAWB, CW, Tujuan, Nominal Invoice, DPP (Sub Total), PPN (VAT 11%), PPh 23, Lain-lain, DIP IATA, Total Biaya, dan Keuntungan."}
-        </p>
-      </Card>
-
-      {error && <UploadErrorNotice message={error} isEn={isEn} />}
-      {notice && <Notice>{notice}</Notice>}
-
-      {draft && (
-        <>
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            {draftKpiItems.map((item) => (
-              <div
-                key={item.label}
-                className={`rounded-xl border bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)] ${
-                  item.alert ? "border-rose-200 bg-rose-50/30" : "border-slate-100"
-                }`}
-              >
-                <p className="text-xs font-medium text-slate-500">{item.label}</p>
-                <p
-                  className={`mt-2 text-lg font-bold tracking-tight sm:text-xl ${
-                    item.alert ? "text-rose-600" : "text-slate-900"
-                  }`}
-                >
-                  {item.value}
-                </p>
-                <p className="mt-1.5 text-[11px] text-slate-400">{item.detail}</p>
               </div>
-            ))}
-          </div>
+            </div>
 
-          {draft.warnings?.map((warning, index) => (
-            <Notice key={index}>{warning}</Notice>
-          ))}
-          <Card
-            title={
-              isEn
-                ? `14-Column Preview · ${formatPeriodLabel(draft.period, lang)}`
-                : `Pratinjau 14 Kolom · ${formatPeriodLabel(draft.period, lang)}`
-            }
-            action={
+            {loadError && (
+              <LoadState
+                loading={false}
+                error={loadError}
+                onRetry={() => {
+                  status.reload();
+                  user.reload();
+                }}
+              />
+            )}
+
+            {/* Slot Notice selalu terisi agar tinggi card konsisten & CLS = 0 */}
+            {futureBlocked ? (
+              <Notice error>
+                {isEn
+                  ? `Period ${formatPeriodLabel(filter.period, lang)} has not started yet. Uploads for future months are locked (maximum allowed period: ${maxAllowedLabel}).`
+                  : `Kalender ${formatPeriodLabel(filter.period, lang)} belum berjalan. Sistem mengunci unggahan untuk bulan mendatang (maksimal kalender yang diizinkan: ${maxAllowedLabel}).`}
+              </Notice>
+            ) : locked ? (
+              <Notice>
+                {isEn
+                  ? "This period has been validated and locked. New uploads cannot be saved to a locked period."
+                  : "Kalender ini telah disahkan dan dikunci. Unggahan baru tidak dapat disimpan pada kalender yang sudah terkunci."}
+              </Notice>
+            ) : (
+              <Notice>
+                {isEn
+                  ? "This period is open and ready to receive CSV or XLSX uploads."
+                  : "Kalender ini masih terbuka dan siap menerima unggahan berkas CSV atau XLSX."}
+              </Notice>
+            )}
+
+            <div
+              onDragOver={(event) => {
+                event.preventDefault();
+                if (!disabled) setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragging(false);
+                if (event.dataTransfer.files.length > 1) {
+                  setError(isEn ? "Upload one file at a time." : "Unggah satu berkas setiap kali.");
+                } else {
+                  void preview(event.dataTransfer.files[0]);
+                }
+              }}
+              className={`mt-4 rounded-xl border-2 border-dashed p-8 text-center transition-colors ${
+                dragging
+                  ? "border-sky-600 bg-sky-100"
+                  : disabled
+                  ? "border-slate-200 bg-slate-100/70 opacity-75"
+                  : "border-slate-300 bg-slate-50"
+              }`}
+            >
+              <UploadCloud className="mx-auto mb-3 text-sky-700" size={36} />
+              <p className="font-semibold text-slate-800">
+                {isEn
+                  ? "Drag & drop your Company Sales Report file here"
+                  : "Tarik berkas Laporan Penjualan Perusahaan ke sini"}
+              </p>
+              <p className="mb-4 mt-2 text-sm text-slate-500">
+                {isEn
+                  ? "CSV or XLSX · max 25 MB · current or past months only"
+                  : "CSV atau XLSX · maksimal 25 MB · maksimal periode bulan ini"}
+              </p>
+              <input
+                ref={input}
+                id="sales-report-file"
+                name="sales_report_file"
+                type="file"
+                className="sr-only"
+                accept=".csv,.xlsx"
+                aria-label={isEn ? "Select Company Sales Report" : "Pilih Laporan Penjualan Perusahaan"}
+                disabled={disabled}
+                onChange={(event) => void preview(event.target.files?.[0])}
+              />
               <button
                 type="button"
                 className={buttonClass}
-                disabled={busy || locked || futureBlocked}
-                onClick={() => setConfirm(true)}
+                disabled={disabled}
+                onClick={() => input.current?.click()}
               >
-                {isEn ? "Confirm Save" : "Konfirmasi Penyimpanan"}
+                {busy ? (isEn ? "Processing…" : "Memproses…") : isEn ? "Choose file" : "Pilih berkas"}
               </button>
-            }
-          >
-            <SalesTable records={draft.records} />
+              <p className="mt-3 min-h-[20px] break-all text-sm font-medium text-slate-700">{fileName}</p>
+            </div>
+
+            <p className="mt-4 text-xs leading-relaxed text-slate-500">
+              {isEn
+                ? "Required columns: Period, Job Number, Company, MAWB No., CW, Destination, Invoice Nominal, Tax Base (Sub Total), VAT (11%), WHT PPh 23, Others, DIP IATA, Total Cost, and Profit."
+                : "Kolom wajib: Kalender, Nomor Job, Perusahaan, No. MAWB, CW, Tujuan, Nominal Invoice, DPP (Sub Total), PPN (VAT 11%), PPh 23, Lain-lain, DIP IATA, Total Biaya, dan Keuntungan."}
+            </p>
           </Card>
+
+          {error && <UploadErrorNotice message={error} isEn={isEn} />}
+          {notice && <Notice>{notice}</Notice>}
+
+          {draft && (
+            <>
+              <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+                {draftKpiItems.map((item) => (
+                  <div
+                    key={item.label}
+                    className={`rounded-xl border bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)] ${
+                      item.alert ? "border-rose-200 bg-rose-50/30" : "border-slate-100"
+                    }`}
+                  >
+                    <p className="text-xs font-medium text-slate-500">{item.label}</p>
+                    <p
+                      className={`mt-2 text-lg font-bold tracking-tight sm:text-xl ${
+                        item.alert ? "text-rose-600" : "text-slate-900"
+                      }`}
+                    >
+                      {item.value}
+                    </p>
+                    <p className="mt-1.5 text-[11px] text-slate-400">{item.detail}</p>
+                  </div>
+                ))}
+              </div>
+
+              {draft.warnings?.map((warning, index) => (
+                <Notice key={index}>{warning}</Notice>
+              ))}
+              <Card
+                title={
+                  isEn
+                    ? `14-Column Preview · ${formatPeriodLabel(draft.period, lang)}`
+                    : `Pratinjau 14 Kolom · ${formatPeriodLabel(draft.period, lang)}`
+                }
+                action={
+                  <button
+                    type="button"
+                    className={buttonClass}
+                    disabled={busy || locked || futureBlocked}
+                    onClick={() => setConfirm(true)}
+                  >
+                    {isEn ? "Confirm Save" : "Konfirmasi Penyimpanan"}
+                  </button>
+                }
+              >
+                <SalesTable records={draft.records} />
+              </Card>
+            </>
+          )}
+
+          <Card title={isEn ? "Calendar Upload History" : "Riwayat Unggahan Kalender"}>
+            <LoadState
+              loading={history.loading}
+              error={history.error}
+              onRetry={history.reload}
+              variant="table-inner"
+              rows={4}
+            />
+            {!history.loading && history.data && <HistoryTable rows={history.data} />}
+          </Card>
+
+          {confirm && draft && (
+            <Modal
+              title={
+                isEn
+                  ? "Confirm Company Sales Report Save"
+                  : "Konfirmasi Penyimpanan Laporan Penjualan Perusahaan"
+              }
+              onClose={() => setConfirm(false)}
+              busy={busy}
+            >
+              <p className="text-sm leading-relaxed text-slate-700">
+                {isEn ? (
+                  <>
+                    Save <strong>{draft.records.length} rows</strong> from <strong>{fileName}</strong> for period{" "}
+                    <strong>{formatPeriodLabel(draft.period, lang)}</strong>? Cost records and upload history will be
+                    saved together.
+                  </>
+                ) : (
+                  <>
+                    Simpan <strong>{draft.records.length} baris</strong> dari <strong>{fileName}</strong> untuk
+                    kalender <strong>{formatPeriodLabel(draft.period, lang)}</strong>? Data biaya dan riwayat unggahan
+                    akan disimpan bersama.
+                  </>
+                )}
+              </p>
+              <div className="mt-6 flex justify-end gap-3">
+                <button type="button" className={secondaryClass} disabled={busy} onClick={() => setConfirm(false)}>
+                  {isEn ? "Back to preview" : "Kembali ke pratinjau"}
+                </button>
+                <button type="button" className={buttonClass} disabled={busy} onClick={() => void commit()}>
+                  {busy ? (isEn ? "Saving…" : "Menyimpan…") : isEn ? "Save data" : "Simpan data"}
+                </button>
+              </div>
+            </Modal>
+          )}
         </>
-      )}
-
-      <Card title={isEn ? "Calendar Upload History" : "Riwayat Unggahan Kalender"}>
-        <LoadState
-          loading={isInitialLoading || history.loading}
-          error={!isInitialLoading ? history.error : undefined}
-          onRetry={history.reload}
-          variant="table-inner"
-          rows={4}
-        />
-        {!isInitialLoading && !history.loading && history.data && <HistoryTable rows={history.data} />}
-      </Card>
-
-      {confirm && draft && (
-        <Modal
-          title={
-            isEn
-              ? "Confirm Company Sales Report Save"
-              : "Konfirmasi Penyimpanan Laporan Penjualan Perusahaan"
-          }
-          onClose={() => setConfirm(false)}
-          busy={busy}
-        >
-          <p className="text-sm leading-relaxed text-slate-700">
-            {isEn ? (
-              <>
-                Save <strong>{draft.records.length} rows</strong> from <strong>{fileName}</strong> for period{" "}
-                <strong>{formatPeriodLabel(draft.period, lang)}</strong>? Cost records and upload history will be
-                saved together.
-              </>
-            ) : (
-              <>
-                Simpan <strong>{draft.records.length} baris</strong> dari <strong>{fileName}</strong> untuk
-                kalender <strong>{formatPeriodLabel(draft.period, lang)}</strong>? Data biaya dan riwayat unggahan
-                akan disimpan bersama.
-              </>
-            )}
-          </p>
-          <div className="mt-6 flex justify-end gap-3">
-            <button type="button" className={secondaryClass} disabled={busy} onClick={() => setConfirm(false)}>
-              {isEn ? "Back to preview" : "Kembali ke pratinjau"}
-            </button>
-            <button type="button" className={buttonClass} disabled={busy} onClick={() => void commit()}>
-              {busy ? (isEn ? "Saving…" : "Menyimpan…") : isEn ? "Save data" : "Simpan data"}
-            </button>
-          </div>
-        </Modal>
       )}
     </Workspace>
   );

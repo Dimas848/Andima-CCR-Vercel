@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Eye, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   Workspace,
@@ -64,7 +64,6 @@ function TaxTracingContentSkeleton() {
       aria-label={isEn ? "Loading tax component tracing" : "Memuat rekapitulasi pajak"}
       className="space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
     >
-      {/* 8 Tile KPI */}
       <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 8 }).map((_, i) => (
           <div
@@ -78,7 +77,6 @@ function TaxTracingContentSkeleton() {
         ))}
       </div>
 
-      {/* Tabel Agregasi */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 h-5 w-80 max-w-full rounded bg-slate-200" />
         <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -124,6 +122,8 @@ function ModalSearchField({
   onClearError: () => void;
 }) {
   const { isEn } = useLang();
+  const inputId = useId();
+  const fieldName = label.toLowerCase().replace(/[^a-z0-9]+/g, "_") || "filter_field";
   const boxRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -149,12 +149,17 @@ function ModalSearchField({
 
   return (
     <div ref={boxRef} className="relative">
-      <label className={`mb-1.5 block text-xs font-semibold ${hasError ? "text-red-600" : "text-slate-700"}`}>
+      <label
+        htmlFor={inputId}
+        className={`mb-1.5 block text-xs font-semibold ${hasError ? "text-red-600" : "text-slate-700"}`}
+      >
         {label}
       </label>
       <div className="relative flex items-center">
         <Search size={15} className="pointer-events-none absolute left-3 text-slate-400" />
         <input
+          id={inputId}
+          name={fieldName}
           type="text"
           role="combobox"
           aria-expanded={open}
@@ -546,7 +551,6 @@ export default function TaxTracingPage() {
 
   return (
     <Workspace title="" description="">
-      {/* Header & Filter langsung tampil agar LCP < 1 detik */}
       <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
@@ -741,6 +745,7 @@ export default function TaxTracingPage() {
                 </label>
                 <select
                   id="modal-filter-period"
+                  name="period"
                   value={draftPeriod}
                   onChange={(event) => {
                     setDraftPeriod(event.target.value);
