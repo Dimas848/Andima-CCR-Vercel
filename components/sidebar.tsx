@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
-import { ChevronDown, Menu, Wallet, X } from "lucide-react";
-import { useLang } from "@/lib/c2-i18n";
+import { Bell, CheckCircle2, ChevronDown, Clock, FileText, Menu, Wallet, X } from "lucide-react";
+import { formatPeriodLabel, formatTimestamp, useLang } from "@/lib/c2-i18n";
 
 type SidebarProps = {
   userName?: string;
@@ -17,11 +17,22 @@ type SidebarProps = {
 
 type Account = { name: string; role: string; initials: string };
 
+type NotificationItem = {
+  id: string;
+  href: string;
+  type: "open" | "validated" | "upload";
+  titleId: string;
+  titleEn: string;
+  descId: string;
+  descEn: string;
+  time?: string | null;
+};
+
 const MENU_ITEMS: { href: string; id: string; en: string }[] = [
-  { href: "/dashboard", id: "Dasbor", en: "Dashboard" },
+  { href: "/dashboard", id: "Beranda", en: "Dashboard" },
   { href: "/data-upload", id: "Unggah Data", en: "Data Upload" },
   { href: "/customer-cost", id: "Biaya Pelanggan", en: "Customer Cost" },
-  { href: "/tax-tracing", id: "Pelacakan Komponen Pajak", en: "Tax Component Tracing" },
+  { href: "/tax-tracing", id: "Rekapitulasi Pajak", en: "Tax Component Tracing" },
   { href: "/evidence", id: "Bukti Dokumen", en: "Evidence" },
   { href: "/monthly-closing", id: "Validasi", en: "Validation" },
   { href: "/export-report", id: "Laporan", en: "Report" },
@@ -33,11 +44,11 @@ function HrmsLink({ label, href }: { label: string; href: string }) {
   return (
     <Link
       href={href}
-      className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-xs transition-colors ${
+      className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs transition-colors ${
         isActive ? "bg-[#B0C6D4] font-bold text-[#0f2324]" : "text-[#d9e2fc]/80 hover:bg-[#1e3765] hover:text-white"
       }`}
     >
-      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isActive ? "bg-emerald-500" : "bg-[#d9e2fc]/50"}`} />
+      {isActive && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-teal-600" />}
       <span>{label}</span>
     </Link>
   );
@@ -57,6 +68,10 @@ export default function Sidebar({
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [readIds, setReadIds] = useState<string[]>([]);
+  const notifRef = useRef<HTMLDivElement>(null);
 
   const isC2Route = [
     "/dashboard",
@@ -89,6 +104,16 @@ export default function Sidebar({
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("andima-sidebar-collapse", { detail: isCollapsed }));
   }, [isCollapsed]);
+
+  useEffect(() => {
+    function handleOutside(event: MouseEvent) {
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setIsNotifOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
 
   function toggleCollapse() {
     setIsCollapsed((prev) => !prev);
@@ -162,6 +187,92 @@ export default function Sidebar({
     };
   }, [hasSuppliedAccount, isPublicRoute, isC2Route]);
 
+  useEffect(() => {
+    if (isPublicRoute || !isC2Route) return;
+    let isMounted = true;
+    async function loadNotifications() {
+      try {
+        const [periodsRes, historyRes] = await Promise.all([
+          fetch("/api/v1/cost-analytics/periods", { credentials: "same-origin", cache: "no-store" }),
+          fetch("/api/v1/cost-evidence/history", { credentials: "same-origin", cache: "no-store" }),
+        ]);
+
+        const items: NotificationItem[] = [];
+
+        if (periodsRes.ok) {
+          const periodsBody = await periodsRes.json().catch(() => null);
+          const latestPeriod = Array.isArray(periodsBody?.data) ? periodsBody.data[0] : null;
+          if (typeof latestPeriod === "string" && latestPeriod) {
+            const valRes = await fetch(
+              `/api/v1/cost-validation/summary?period=${encodeURIComponent(latestPeriod)}`,
+              { credentials: "same-origin", cache: "no-store" }
+            );
+            if (valRes.ok) {
+              const valBody = await valRes.json().catch(() => null);
+              const isValidated = Boolean(valBody?.data?.validation?.is_validated);
+              const periodId = formatPeriodLabel(latestPeriod, "id");
+              const periodEn = formatPeriodLabel(latestPeriod, "en");
+              if (isValidated) {
+                items.push({
+                  id: `val-${latestPeriod}`,
+                  href: `/export-report?period=${encodeURIComponent(latestPeriod)}`,
+                  type: "validated",
+                  titleId: `Periode ${periodId} telah disahkan`,
+                  titleEn: `${periodEn} period validated`,
+                  descId: "Laporan Excel & CSV siap diunduh pada menu Laporan.",
+                  descEn: "Excel & CSV reports are ready to download in Report.",
+                  time: valBody?.data?.validation?.validated_at ?? null,
+                });
+              } else {
+                items.push({
+                  id: `open-${latestPeriod}`,
+                  href: `/monthly-closing?period=${encodeURIComponent(latestPeriod)}`,
+                  type: "open",
+                  titleId: `Periode ${periodId} menunggu validasi`,
+                  titleEn: `${periodEn} pending validation`,
+                  descId: "Periksa kelengkapan dokumen dan lakukan pengesahan data.",
+                  descEn: "Review uploaded documents and complete data validation.",
+                  time: null,
+                });
+              }
+            }
+          }
+        }
+
+        if (historyRes.ok) {
+          const historyBody = await historyRes.json().catch(() => null);
+          const uploads = Array.isArray(historyBody?.data) ? historyBody.data.slice(0, 3) : [];
+          for (const row of uploads) {
+            const fileName = String(row.file_name || "Dokumen");
+            const uploader = String(row.uploaded_by_name || "Staf FAT");
+            const periodId = formatPeriodLabel(String(row.period_month || ""), "id");
+            const periodEn = formatPeriodLabel(String(row.period_month || ""), "en");
+            items.push({
+              id: `up-${row.upload_id}`,
+              href: `/evidence?period=${encodeURIComponent(String(row.period_month || ""))}`,
+              type: "upload",
+              titleId: `Unggahan baru · ${periodId}`,
+              titleEn: `New upload · ${periodEn}`,
+              descId: `${fileName} diunggah oleh ${uploader}.`,
+              descEn: `${fileName} uploaded by ${uploader}.`,
+              time: row.uploaded_at ?? null,
+            });
+          }
+        }
+
+        if (isMounted) setNotifications(items);
+      } catch {
+        // Biarkan panel notifikasi tetap aman bila gagal dimuat.
+      }
+    }
+    void loadNotifications();
+    return () => {
+      isMounted = false;
+    };
+  }, [isPublicRoute, isC2Route]);
+
+  const unreadCount = notifications.filter((item) => !readIds.includes(item.id)).length;
+
   async function handleSignOut() {
     if (onSignOut) {
       onSignOut();
@@ -231,7 +342,7 @@ export default function Sidebar({
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3 sm:gap-4">
           {/* Toggle Bahasa EN | ID */}
           <div
             role="group"
@@ -258,6 +369,102 @@ export default function Sidebar({
             >
               ID
             </button>
+          </div>
+
+          <span className="hidden h-6 w-px bg-slate-200 sm:block" aria-hidden="true" />
+
+          {/* Tombol Lonceng Notifikasi */}
+          <div ref={notifRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setIsNotifOpen((prev) => !prev)}
+              aria-label={isEn ? "Notifications" : "Notifikasi"}
+              aria-expanded={isNotifOpen}
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Bell size={18} />
+              {unreadCount > 0 && (
+                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white">
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {isNotifOpen && (
+              <div className="absolute right-0 z-40 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl sm:w-96">
+                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {isEn ? "Notifications" : "Notifikasi"}
+                  </h3>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setReadIds(notifications.map((item) => item.id))}
+                      className="text-xs font-medium text-[#155cfd] hover:underline"
+                    >
+                      {isEn ? "Mark all as read" : "Tandai semua dibaca"}
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
+                  {notifications.length === 0 ? (
+                    <p className="px-4 py-8 text-center text-xs text-slate-500">
+                      {isEn ? "No notifications yet." : "Belum ada notifikasi terbaru."}
+                    </p>
+                  ) : (
+                    notifications.map((item) => {
+                      const isUnread = !readIds.includes(item.id);
+                      return (
+                        <Link
+                          key={item.id}
+                          href={item.href}
+                          onClick={() => {
+                            setReadIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
+                            setIsNotifOpen(false);
+                          }}
+                          className={`flex items-start gap-3 px-4 py-3 transition-colors hover:bg-slate-50 ${
+                            isUnread ? "bg-sky-50/40" : ""
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                              item.type === "validated"
+                                ? "bg-emerald-100 text-emerald-700"
+                                : item.type === "open"
+                                ? "bg-amber-100 text-amber-700"
+                                : "bg-sky-100 text-sky-700"
+                            }`}
+                          >
+                            {item.type === "validated" ? (
+                              <CheckCircle2 size={14} />
+                            ) : item.type === "open" ? (
+                              <Clock size={14} />
+                            ) : (
+                              <FileText size={14} />
+                            )}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-slate-900">
+                              {isEn ? item.titleEn : item.titleId}
+                            </p>
+                            <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                              {isEn ? item.descEn : item.descId}
+                            </p>
+                            {item.time && (
+                              <p className="mt-1 text-[11px] text-slate-400">
+                                {formatTimestamp(item.time, lang)}
+                              </p>
+                            )}
+                          </div>
+                          {isUnread && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#155cfd]" />}
+                        </Link>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -336,7 +543,7 @@ export default function Sidebar({
               type="button"
               onClick={() => void handleSignOut()}
               disabled={isSigningOut || isInternalSigningOut}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-red-600 px-3 py-1.5 text-red-500 transition hover:bg-red-500/10 disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-red-600 px-3 py-1.5 text-red-500 transition-colors hover:bg-red-600 hover:text-white active:bg-red-700 active:text-white disabled:opacity-50"
               aria-label={isEn ? "Logout" : "Keluar"}
               title={`${account.name} (${account.role}) - ${isEn ? "Logout" : "Keluar"}`}
             >

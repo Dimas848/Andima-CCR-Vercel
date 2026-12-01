@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
+import { Eye, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   Workspace,
   LoadState,
@@ -53,6 +53,77 @@ function readAmount(record: Record<string, unknown>, keys: string[]): number {
     }
   }
   return 0;
+}
+
+function FullPageTaxTracingSkeleton() {
+  const { isEn } = useLang();
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={isEn ? "Loading tax component tracing" : "Memuat rekapitulasi pajak"}
+      className="-mt-4 space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
+    >
+      {/* 1. Skeleton Judul & Subjudul */}
+      <div className="space-y-2">
+        <div className="h-8 w-64 rounded bg-slate-200" />
+        <div className="h-4 w-72 max-w-full rounded bg-slate-200/80" />
+      </div>
+
+      {/* 2. Skeleton Baris Filter */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-2.5 h-3 w-12 rounded bg-slate-200" />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="h-10 w-36 rounded-lg bg-slate-200" />
+            <div className="h-7 w-36 rounded-full bg-slate-200/80" />
+            <div className="h-7 w-36 rounded-full bg-slate-200/80" />
+            <div className="h-7 w-32 rounded-full bg-slate-200/80" />
+          </div>
+          <div className="h-10 w-28 rounded-lg bg-slate-200/80" />
+        </div>
+      </div>
+
+      {/* 3. Skeleton 8 Tile KPI (Putih Bersih Tanpa Garis Biru di Atas) */}
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div
+            key={i}
+            className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)]"
+          >
+            <div className="h-3.5 w-36 rounded bg-slate-200/80" />
+            <div className="mt-3 h-7 w-40 rounded bg-slate-200" />
+            <div className="mt-2 h-3 w-28 rounded bg-slate-200/70" />
+          </div>
+        ))}
+      </div>
+
+      {/* 4. Skeleton Card Tabel Agregasi */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 h-5 w-80 max-w-full rounded bg-slate-200" />
+        <div className="overflow-hidden rounded-lg border border-slate-200">
+          <div className="grid grid-cols-8 gap-4 bg-slate-50 px-4 py-3">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-3.5 rounded bg-slate-200" />
+            ))}
+          </div>
+          <div className="divide-y divide-slate-100">
+            {Array.from({ length: 5 }).map((_, rowIdx) => (
+              <div key={rowIdx} className="grid grid-cols-8 items-center gap-4 px-4 py-3.5">
+                <div className="space-y-1.5">
+                  <div className="h-3 w-16 rounded bg-slate-200/80" />
+                  <div className="h-3.5 w-32 rounded bg-slate-200" />
+                </div>
+                {Array.from({ length: 7 }).map((__, colIdx) => (
+                  <div key={colIdx} className="ml-auto h-3.5 w-20 rounded bg-slate-200/80" />
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function ModalSearchField({
@@ -461,11 +532,11 @@ export default function TaxTracingPage() {
         const compRecords = (data?.records ?? []).filter((r) => r.company_name === row.company_name);
         const compIssues = countRecordsIssues(compRecords);
         return compIssues === 0 ? (
-          <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+          <span className="inline-block rounded-md bg-[#d1fae5] px-2.5 py-0.5 text-xs font-semibold text-[#059669]">
             {isEn ? "0 Issues" : "0 Kendala"}
           </span>
         ) : (
-          <span className="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+          <span className="inline-block rounded-md bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
             {compIssues} {isEn ? "Issues" : "Kendala"}
           </span>
         );
@@ -476,10 +547,12 @@ export default function TaxTracingPage() {
       cell: (row) => (
         <button
           type="button"
-          className="cursor-pointer font-medium text-sky-700 underline hover:text-sky-900"
+          title={isEn ? "View details" : "Lihat rincian"}
+          aria-label={isEn ? `View details for ${row.company_name}` : `Lihat rincian ${row.company_name}`}
           onClick={() => setDetail(row.company_name)}
+          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-sky-50 hover:text-sky-700"
         >
-          {isEn ? "View details" : "Lihat rincian"}
+          <Eye size={16} />
         </button>
       ),
     },
@@ -493,267 +566,285 @@ export default function TaxTracingPage() {
 
   return (
     <Workspace title="" description="">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" onClick={openFilterModal} className={buttonClass}>
-            <SlidersHorizontal size={16} />
-            {isEn ? "Apply Filter" : "Terapkan Filter"}
-          </button>
+      {isLoading && !loadError ? (
+        <FullPageTaxTracingSkeleton />
+      ) : (
+        <>
+          {/* Header Halaman (Rapat ke Atas, Tebal & Hitam, Sesuai Figma) */}
+          <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
+                {isEn ? "Tax Component Tracing" : "Rekapitulasi Pajak"}
+              </h1>
+              <p className="mt-1 text-sm font-medium text-slate-700">
+                {isEn
+                  ? "Preview and verification of transaction evidence"
+                  : "Pratinjau dan verifikasi bukti transaksi"}
+              </p>
+            </div>
+          </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            {filter.period && (
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-medium text-slate-700">
-                {isEn ? "Period" : "Periode"}: <strong>{formatPeriodLabel(filter.period, lang)}</strong>
-              </span>
-            )}
-            <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-medium text-slate-700">
-              {isEn ? "Company" : "Perusahaan"}:{" "}
-              <strong>{company === "ALL" ? (isEn ? "All" : "Semua") : company}</strong>
-            </span>
-            <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-medium text-slate-700">
-              {isEn ? "Destination" : "Destinasi"}:{" "}
-              <strong>{dest === "ALL" ? (isEn ? "All" : "Semua") : dest}</strong>
-            </span>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="mb-2 text-xs font-semibold text-slate-600">Filter</p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button type="button" onClick={openFilterModal} className={buttonClass}>
+                  <SlidersHorizontal size={16} />
+                  {isEn ? "Apply Filter" : "Terapkan Filter"}
+                </button>
 
-            {(company !== "ALL" || dest !== "ALL") && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                  {filter.period && (
+                    <span className="rounded-full bg-slate-200/70 px-3 py-1.5 font-medium text-slate-700">
+                      {isEn ? "Period" : "Periode"}: <strong>{formatPeriodLabel(filter.period, lang)}</strong>
+                    </span>
+                  )}
+                  <span className="rounded-full bg-slate-200/70 px-3 py-1.5 font-medium text-slate-700">
+                    {isEn ? "Company" : "Perusahaan"}:{" "}
+                    <strong>{company === "ALL" ? (isEn ? "All" : "Semua") : company}</strong>
+                  </span>
+                  <span className="rounded-full bg-slate-200/70 px-3 py-1.5 font-medium text-slate-700">
+                    {isEn ? "Destination" : "Destinasi"}:{" "}
+                    <strong>{dest === "ALL" ? (isEn ? "All" : "Semua") : dest}</strong>
+                  </span>
+
+                  {(company !== "ALL" || dest !== "ALL") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCompany("ALL");
+                        setDest("ALL");
+                        setDetail(null);
+                      }}
+                      className="text-xs font-semibold text-sky-700 underline hover:text-sky-900"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
-                  setCompany("ALL");
-                  setDest("ALL");
-                  setDetail(null);
+                  filter.reload();
+                  result.reload();
+                  options.reload();
                 }}
-                className="text-xs font-semibold text-sky-700 underline hover:text-sky-900"
+                className={`${secondaryClass} h-[40px]`}
               >
-                Reset
+                <RefreshCw size={15} className={isLoading || options.loading ? "animate-spin" : ""} />
+                {isEn ? "Refresh" : "Muat ulang"}
               </button>
-            )}
+            </div>
           </div>
-        </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            filter.reload();
-            result.reload();
-            options.reload();
-          }}
-          className={`${secondaryClass} h-[40px]`}
-        >
-          <RefreshCw size={15} className={isLoading || options.loading ? "animate-spin" : ""} />
-          {isEn ? "Refresh" : "Muat ulang"}
-        </button>
-      </div>
+          {loadError && <LoadState loading={false} error={loadError} onRetry={result.reload} />}
 
-      <LoadState
-        loading={isLoading}
-        error={!isLoading ? loadError : undefined}
-        onRetry={result.reload}
-        variant="page"
-      />
+          {!filter.period && !loadError && (
+            <Notice>{isEn ? "No monthly tax data available yet." : "Belum ada data pajak bulanan."}</Notice>
+          )}
 
-      {!isLoading && !filter.period && !loadError && (
-        <Notice>{isEn ? "No monthly tax data available yet." : "Belum ada data pajak bulanan."}</Notice>
-      )}
+          {!loadError && data && (
+            <>
+              <Kpis
+                items={[
+                  {
+                    label: isEn ? "1. Total Companies" : "1. Total Perusahaan",
+                    value: number(data.companies.length),
+                    detail: isEn ? "Customers in period" : "Pelanggan dalam periode",
+                  },
+                  {
+                    label: isEn ? "2. Tax Base (DPP)" : "2. DPP (Dasar Pengenaan Pajak)",
+                    value: money(data.totals.sub_total),
+                    detail: isEn ? "Tax calculation basis" : "Basis perhitungan pajak",
+                  },
+                  {
+                    label: isEn ? "3. VAT (11%)" : "3. PPN (VAT 11%)",
+                    value: money(data.totals.vat_amount),
+                    detail: isEn ? "Value-Added Tax" : "Pajak Pertambahan Nilai",
+                  },
+                  {
+                    label: isEn ? "4. WHT PPh 23 (2%)" : "4. PPh 23 (2%)",
+                    value: money(data.totals.pph23_amount),
+                    detail: isEn ? "Withheld by customer" : "Dipungut oleh pelanggan",
+                  },
+                  {
+                    label: isEn ? "5. Others" : "5. Lain-lain",
+                    value: money(data.totals.others_cost),
+                    detail: isEn ? "PPh 22 / PPh 26 / other costs" : "PPh 22 / PPh 26 / biaya lain",
+                  },
+                  {
+                    label: "6. DIP IATA",
+                    value: money(data.totals.dip_iata_cost),
+                    detail: isEn ? "IATA organization fees" : "Biaya organisasi IATA",
+                  },
+                  {
+                    label: isEn ? "7. Total Monthly Cost" : "7. Total Biaya Bulanan",
+                    value: money(data.totals.total_cost),
+                    detail: isEn ? "Accumulation of all costs" : "Akumulasi seluruh biaya",
+                  },
+                  {
+                    label: isEn ? "8. Total Issues" : "8. Total Kendala",
+                    value: `${number(allIssues)} ${isEn ? "Issues" : "Kendala"}`,
+                    detail:
+                      allIssues > 0
+                        ? isEn
+                          ? "Transactions require review"
+                          : "Transaksi perlu diperiksa"
+                        : isEn
+                        ? "All transactions valid"
+                        : "Seluruh transaksi sesuai",
+                    alert: allIssues > 0,
+                  },
+                ]}
+              />
 
-      {!isLoading && !loadError && data && (
-        <>
-          <Kpis
-            items={[
-              {
-                label: isEn ? "1. Total Companies" : "1. Total Perusahaan",
-                value: number(data.companies.length),
-                detail: isEn ? "Companies matching filter" : "Perusahaan sesuai filter",
-              },
-              {
-                label: isEn ? "2. Tax Base (DPP)" : "2. DPP (Dasar Pengenaan Pajak)",
-                value: money(data.totals.sub_total),
-                detail: isEn ? "Tax calculation basis" : "Basis perhitungan pajak",
-              },
-              {
-                label: isEn ? "3. VAT (11%)" : "3. PPN (VAT 11%)",
-                value: money(data.totals.vat_amount),
-                detail: isEn ? "Value-Added Tax" : "Pajak Pertambahan Nilai",
-              },
-              {
-                label: isEn ? "4. WHT PPh 23 (2%)" : "4. PPh 23 (2%)",
-                value: money(data.totals.pph23_amount),
-                detail: isEn ? "Withheld by customer" : "Dipungut oleh pelanggan",
-              },
-              {
-                label: isEn ? "5. Others" : "5. Lain-lain",
-                value: money(data.totals.others_cost),
-                detail: isEn ? "PPh 22 / PPh 26 / other costs" : "PPh 22 / PPh 26 / biaya lain",
-              },
-              {
-                label: "6. DIP IATA",
-                value: money(data.totals.dip_iata_cost),
-                detail: isEn ? "IATA organization fees" : "Biaya organisasi IATA",
-              },
-              {
-                label: isEn ? "7. Total Monthly Cost" : "7. Total Biaya Bulanan",
-                value: money(data.totals.total_cost),
-                detail: isEn ? "Accumulation of all costs" : "Akumulasi seluruh biaya",
-              },
-              {
-                label: isEn ? "8. Total Issues" : "8. Total Kendala",
-                value: `${number(allIssues)} ${isEn ? "Issues" : "Kendala"}`,
-                detail:
-                  allIssues > 0
-                    ? isEn
-                      ? "Transactions require review"
-                      : "Transaksi perlu diperiksa"
-                    : isEn
-                    ? "All tax components valid"
-                    : "Seluruh komponen pajak sesuai",
-                alert: allIssues > 0,
-              },
-            ]}
-          />
-
-          <Card
-            title={
-              isEn
-                ? "Tax Base, VAT, WHT PPh 23, Others, and DIP IATA Aggregation per Company"
-                : "Agregasi DPP, Pajak, Lain-lain, dan DIP IATA per Perusahaan"
-            }
-          >
-            <DataTable rows={data.companies} columns={columns} rowKey={(row) => row.customer_code} />
-          </Card>
-        </>
-      )}
-
-      {filterOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4"
-          onClick={() => setFilterOpen(false)}
-        >
-          <form
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="tax-filter-title"
-            onClick={(event) => event.stopPropagation()}
-            onSubmit={(event) => {
-              event.preventDefault();
-              applyFilter();
-            }}
-            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
-          >
-            <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-50 text-[#087ebd]">
-                  <SlidersHorizontal size={18} />
-                </div>
-                <h2 id="tax-filter-title" className="text-base font-bold text-[#102846]">
-                  {isEn ? "Apply Filter" : "Terapkan Filter"}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setFilterOpen(false)}
-                aria-label={isEn ? "Close" : "Tutup"}
-                className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-800"
+              <Card
+                title={
+                  isEn
+                    ? "Tax Base, VAT, WHT PPh 23, Others, and DIP IATA Aggregation per Company"
+                    : "Agregasi DPP, Pajak, Lain-lain, dan DIP IATA per Perusahaan"
+                }
               >
-                <X size={16} />
-              </button>
-            </div>
+                <DataTable rows={data.companies} columns={columns} rowKey={(row) => row.customer_code} />
+              </Card>
+            </>
+          )}
 
-            <div className="space-y-4">
-              <div>
-                <label
-                  htmlFor="modal-filter-period"
-                  className={`mb-1.5 block text-xs font-semibold ${
-                    filterErrors.includes("period") ? "text-red-600" : "text-slate-700"
-                  }`}
-                >
-                  {isEn ? "Period" : "Periode"}
-                </label>
-                <select
-                  id="modal-filter-period"
-                  value={draftPeriod}
-                  onChange={(event) => {
-                    setDraftPeriod(event.target.value);
-                    setDraftCompany("");
-                    setDraftDest("");
-                    setFilterErrors((prev) => prev.filter((item) => item !== "period"));
-                  }}
-                  className={`${fieldClass} h-[42px] ${
-                    filterErrors.includes("period") ? "border-red-300 focus:outline-red-500" : ""
-                  }`}
-                >
-                  <option value="">{isEn ? "Select period" : "Pilih periode"}</option>
-                  {periodOptions.map((value) => (
-                    <option key={value} value={value}>
-                      {formatPeriodLabel(value, lang)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <ModalSearchField
-                label={isEn ? "Company" : "Perusahaan"}
-                value={draftCompany}
-                allLabel={allCompaniesLabel}
-                options={companyOptions}
-                hasError={filterErrors.includes("company")}
-                onChange={(next) => {
-                  setDraftCompany(next);
-                  setDraftDest("");
+          {filterOpen && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4"
+              onClick={() => setFilterOpen(false)}
+            >
+              <form
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="tax-filter-title"
+                onClick={(event) => event.stopPropagation()}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  applyFilter();
                 }}
-                onClearError={() => setFilterErrors((prev) => prev.filter((item) => item !== "company"))}
-              />
-
-              <ModalSearchField
-                label={isEn ? "City / Destination" : "Kota/Destinasi"}
-                value={draftDest}
-                allLabel={allDestsLabel}
-                options={destOptions}
-                hasError={filterErrors.includes("dest")}
-                onChange={setDraftDest}
-                onClearError={() => setFilterErrors((prev) => prev.filter((item) => item !== "dest"))}
-              />
-
-              {filterErrors.length > 0 && (
-                <div role="alert" className="rounded-xl bg-sky-50/90 px-4 py-3 text-xs text-red-600">
-                  <p className="font-semibold">
-                    {isEn
-                      ? "Error Please complete the following fields:"
-                      : "Error Mohon lengkapi kolom berikut:"}
-                  </p>
-                  <ul className="mt-1.5 list-disc space-y-1 pl-4">
-                    {filterErrors.map((key) => (
-                      <li key={key}>{errorFieldLabel(key)}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-6 flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setFilterOpen(false)}
-                className={secondaryClass}
+                className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
               >
-                {isEn ? "Cancel" : "Batal"}
-              </button>
-              <button type="submit" className={buttonClass}>
-                {isEn ? "Apply" : "Terapkan"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+                <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-50 text-[#087ebd]">
+                      <SlidersHorizontal size={18} />
+                    </div>
+                    <h2 id="tax-filter-title" className="text-base font-bold text-[#102846]">
+                      {isEn ? "Apply Filter" : "Terapkan Filter"}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFilterOpen(false)}
+                    aria-label={isEn ? "Close" : "Tutup"}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-800"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
 
-      {detail && data && (
-        <Modal
-          title={`${detail} · ${formatPeriodLabel(filter.period, lang)} · ${
-            dest === "ALL" ? allDestsLabel : dest
-          }`}
-          onClose={() => setDetail(null)}
-        >
-          <SalesTable records={data.records.filter((row) => row.company_name === detail)} />
-        </Modal>
+                <div className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="modal-filter-period"
+                      className={`mb-1.5 block text-xs font-semibold ${
+                        filterErrors.includes("period") ? "text-red-600" : "text-slate-700"
+                      }`}
+                    >
+                      {isEn ? "Period" : "Periode"}
+                    </label>
+                    <select
+                      id="modal-filter-period"
+                      value={draftPeriod}
+                      onChange={(event) => {
+                        setDraftPeriod(event.target.value);
+                        setDraftCompany("");
+                        setDraftDest("");
+                        setFilterErrors((prev) => prev.filter((item) => item !== "period"));
+                      }}
+                      className={`${fieldClass} h-[42px] ${
+                        filterErrors.includes("period") ? "border-red-300 focus:outline-red-500" : ""
+                      }`}
+                    >
+                      <option value="">{isEn ? "Select period" : "Pilih periode"}</option>
+                      {periodOptions.map((value) => (
+                        <option key={value} value={value}>
+                          {formatPeriodLabel(value, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <ModalSearchField
+                    label={isEn ? "Company" : "Perusahaan"}
+                    value={draftCompany}
+                    allLabel={allCompaniesLabel}
+                    options={companyOptions}
+                    hasError={filterErrors.includes("company")}
+                    onChange={(next) => {
+                      setDraftCompany(next);
+                      setDraftDest("");
+                    }}
+                    onClearError={() => setFilterErrors((prev) => prev.filter((item) => item !== "company"))}
+                  />
+
+                  <ModalSearchField
+                    label={isEn ? "City / Destination" : "Kota/Destinasi"}
+                    value={draftDest}
+                    allLabel={allDestsLabel}
+                    options={destOptions}
+                    hasError={filterErrors.includes("dest")}
+                    onChange={setDraftDest}
+                    onClearError={() => setFilterErrors((prev) => prev.filter((item) => item !== "dest"))}
+                  />
+
+                  {filterErrors.length > 0 && (
+                    <div role="alert" className="rounded-xl bg-sky-50/90 px-4 py-3 text-xs text-red-600">
+                      <p className="font-semibold">
+                        {isEn
+                          ? "Error Please complete the following fields:"
+                          : "Error Mohon lengkapi kolom berikut:"}
+                      </p>
+                      <ul className="mt-1.5 list-disc space-y-1 pl-4">
+                        {filterErrors.map((key) => (
+                          <li key={key}>{errorFieldLabel(key)}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-6 flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setFilterOpen(false)}
+                    className={secondaryClass}
+                  >
+                    {isEn ? "Cancel" : "Batal"}
+                  </button>
+                  <button type="submit" className={buttonClass}>
+                    {isEn ? "Apply" : "Terapkan"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {detail && data && (
+            <Modal
+              title={`${detail} · ${formatPeriodLabel(filter.period, lang)} · ${
+                dest === "ALL" ? allDestsLabel : dest
+              }`}
+              onClose={() => setDetail(null)}
+            >
+              <SalesTable records={data.records.filter((row) => row.company_name === detail)} />
+            </Modal>
+          )}
+        </>
       )}
     </Workspace>
   );

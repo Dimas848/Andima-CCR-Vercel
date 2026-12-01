@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { RefreshCw, Search, X } from "lucide-react";
+import { Download, Eye, RefreshCw, Search, Trash2, X } from "lucide-react";
 import Sidebar from "@/components/sidebar";
 import { amount, money, number, type Evidence, type MonthlySummary, type SalesRecord } from "@/lib/c2-client";
 import { formatPeriodLabel, formatTimestamp, useLang, type Lang } from "@/lib/c2-i18n";
@@ -16,7 +16,7 @@ export const fieldClass =
 
 function formatEvidenceStatus(status: string, isEn: boolean): string {
   const normalized = (status ?? "").trim().toUpperCase();
-  if (normalized === "VALIDATED" || normalized === "TERVALIDASI") {
+  if (normalized === "VALIDATED" || normalized === "TERVALIDASI" || normalized === "DISAHKAN") {
     return isEn ? "Validated" : "Tervalidasi";
   }
   if (normalized === "PENDING" || normalized === "MENUNGGU") {
@@ -29,6 +29,65 @@ function formatEvidenceStatus(status: string, isEn: boolean): string {
     return isEn ? "Completed" : "Selesai";
   }
   return status;
+}
+
+function renderStatusBadge(label: string): ReactNode {
+  const normalized = label.trim().toUpperCase();
+  if (
+    normalized === "VALIDATED" ||
+    normalized === "TERVALIDASI" ||
+    normalized === "DISAHKAN" ||
+    normalized === "DISAHKAN / TERKUNCI" ||
+    normalized === "VALIDATED / LOCKED" ||
+    normalized === "COMPLETED" ||
+    normalized === "SELESAI" ||
+    normalized === "READY" ||
+    normalized === "SIAP"
+  ) {
+    return (
+      <span className="inline-flex items-center whitespace-nowrap rounded-md bg-[#d1fae5] px-3 py-1 text-xs font-semibold text-[#059669]">
+        {label}
+      </span>
+    );
+  }
+  if (
+    normalized === "PENDING" ||
+    normalized === "MENUNGGU" ||
+    normalized === "OPEN" ||
+    normalized === "TERBUKA"
+  ) {
+    return (
+      <span className="inline-flex items-center whitespace-nowrap rounded-md bg-amber-100/90 px-3 py-1 text-xs font-semibold text-amber-700">
+        {label}
+      </span>
+    );
+  }
+  return label;
+}
+
+export function ReDownloadIconButton({
+  onClick,
+  disabled = false,
+  title,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  title?: string;
+}) {
+  const { isEn } = useLang();
+  const label = title ?? (isEn ? "Download again" : "Unduh ulang");
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      aria-label={label}
+      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      <Download size={16} />
+    </button>
+  );
 }
 
 export function getRecordIssues(row: SalesRecord, lang: Lang = "id"): string[] {
@@ -87,8 +146,8 @@ export function Workspace({
         <div className="mx-auto max-w-[1560px]">
           <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-[#102846]">{title}</h1>
-              <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-500">{description}</p>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">{title}</h1>
+              <p className="mt-1 max-w-3xl text-sm font-medium leading-relaxed text-slate-700">{description}</p>
             </div>
             {action}
           </header>
@@ -149,10 +208,10 @@ function TableInnerSkeleton({ rows = 5 }: { rows?: number }) {
           <div key={rowIndex} className="grid grid-cols-7 items-center gap-4 px-4 py-3.5">
             <div className="space-y-1.5">
               <div className="h-3 w-16 rounded bg-slate-200" />
-              <div className="h-3.5 w-28 rounded bg-slate-100" />
+              <div className="h-3.5 w-28 rounded bg-slate-200/80" />
             </div>
             {Array.from({ length: 6 }).map((__, colIdx) => (
-              <div key={colIdx} className="ml-auto h-3.5 w-20 rounded bg-slate-100" />
+              <div key={colIdx} className="ml-auto h-3.5 w-20 rounded bg-slate-200/80" />
             ))}
           </div>
         ))}
@@ -166,7 +225,7 @@ function TableCardSkeleton({ rows = 5 }: { rows?: number }) {
     <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="h-5 w-56 rounded bg-slate-200" />
-        <div className="h-7 w-28 rounded-full bg-slate-100" />
+        <div className="h-7 w-28 rounded-full bg-slate-200/80" />
       </div>
       <TableInnerSkeleton rows={rows} />
     </div>
@@ -188,7 +247,7 @@ export function Skeleton({
         role="status"
         aria-busy="true"
         aria-label={isEn ? "Loading data" : "Memuat data"}
-        className="animate-[pulse_0.85s_ease-in-out_infinite]"
+        className="animate-[pulse_1.2s_ease-in-out_infinite]"
       >
         <TableInnerSkeleton rows={rows} />
       </div>
@@ -200,7 +259,7 @@ export function Skeleton({
       role="status"
       aria-busy="true"
       aria-label={isEn ? "Loading data" : "Memuat data"}
-      className="space-y-6 animate-[pulse_0.85s_ease-in-out_infinite]"
+      className="space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
     >
       {variant === "evidence" && (
         <>
@@ -214,23 +273,23 @@ export function Skeleton({
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div className="h-5 w-48 rounded bg-slate-200" />
-              <div className="h-6 w-32 rounded-full bg-slate-100" />
+              <div className="h-6 w-32 rounded-full bg-slate-200/80" />
             </div>
             <div className="space-y-2.5">
               <div className="h-4 w-2/3 rounded bg-slate-200" />
-              <div className="h-4 w-1/2 rounded bg-slate-100" />
+              <div className="h-4 w-1/2 rounded bg-slate-200/80" />
               <div className="mt-3 h-9 w-44 rounded-lg bg-slate-200" />
             </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
             {Array.from({ length: 8 }).map((_, index) => (
               <div
                 key={index}
-                className="rounded-xl border border-slate-200 border-t-4 border-t-sky-600/40 bg-white p-4 shadow-sm"
+                className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)]"
               >
-                <div className="h-3 w-28 rounded bg-slate-200" />
+                <div className="h-3.5 w-32 rounded bg-slate-200/80" />
                 <div className="mt-3 h-7 w-36 rounded bg-slate-200" />
-                <div className="mt-2 h-2.5 w-24 rounded bg-slate-100" />
+                <div className="mt-2 h-3 w-24 rounded bg-slate-200/70" />
               </div>
             ))}
           </div>
@@ -244,11 +303,11 @@ export function Skeleton({
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div className="h-5 w-44 rounded bg-slate-200" />
-              <div className="h-6 w-32 rounded-full bg-slate-100" />
+              <div className="h-6 w-32 rounded-full bg-slate-200/80" />
             </div>
             <div className="space-y-2">
               <div className="h-4 w-1/2 rounded bg-slate-200" />
-              <div className="h-4 w-2/3 rounded bg-slate-100" />
+              <div className="h-4 w-2/3 rounded bg-slate-200/80" />
             </div>
           </div>
           <TableCardSkeleton rows={4} />
@@ -259,15 +318,15 @@ export function Skeleton({
       )}
 
       {(variant === "page" || variant === "dashboard" || variant === "cards") && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 8 }).map((_, index) => (
             <div
               key={index}
-              className="rounded-xl border border-slate-200 border-t-4 border-t-sky-600/40 bg-white p-4 shadow-sm"
+              className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)]"
             >
-              <div className="h-3 w-28 rounded bg-slate-200" />
+              <div className="h-3.5 w-32 rounded bg-slate-200/80" />
               <div className="mt-3 h-7 w-36 rounded bg-slate-200" />
-              <div className="mt-2 h-2.5 w-24 rounded bg-slate-100" />
+              <div className="mt-2 h-3 w-24 rounded bg-slate-200/70" />
             </div>
           ))}
         </div>
@@ -563,23 +622,27 @@ export function Filters({
   );
 }
 
-// Grid KPI mendukung 8 Tile (4 kolom x 2 baris di layar lebar)
+// Grid KPI mendukung 8 Tile (putih bersih tanpa garis biru di atas, sesuai Figma)
 export function Kpis({ items }: { items: { label: string; value: ReactNode; detail?: string; alert?: boolean }[] }) {
   const gridCols = items.length === 8 ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-2 xl:grid-cols-5";
   return (
-    <div className={`grid gap-3 ${gridCols}`}>
+    <div className={`grid gap-3.5 ${gridCols}`}>
       {items.map((item) => (
         <div
           key={item.label}
-          className={`rounded-xl border border-slate-200 border-t-4 bg-white p-4 shadow-sm ${
-            item.alert ? "border-t-amber-500" : "border-t-sky-600"
+          className={`rounded-xl border bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)] ${
+            item.alert ? "border-rose-200 bg-rose-50/30" : "border-slate-100"
           }`}
         >
           <p className="text-xs font-medium text-slate-500">{item.label}</p>
-          <p className={`mt-2 break-words text-xl font-bold ${item.alert ? "text-amber-700" : "text-slate-900"}`}>
+          <p
+            className={`mt-2 break-words text-lg font-bold tracking-tight sm:text-xl ${
+              item.alert ? "text-rose-600" : "text-slate-900"
+            }`}
+          >
             {item.value}
           </p>
-          {item.detail && <p className="mt-1.5 text-xs text-slate-500">{item.detail}</p>}
+          {item.detail && <p className="mt-1.5 text-[11px] text-slate-400">{item.detail}</p>}
         </div>
       ))}
     </div>
@@ -590,8 +653,8 @@ export function Status({ validated }: { validated: boolean }) {
   const { isEn } = useLang();
   return (
     <span
-      className={`inline-block rounded-full px-3 py-1 text-xs font-semibold ${
-        validated ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+      className={`inline-block rounded-md px-3 py-1 text-xs font-semibold ${
+        validated ? "bg-[#d1fae5] text-[#059669]" : "bg-amber-100/90 text-amber-700"
       }`}
     >
       {validated
@@ -643,14 +706,18 @@ export function DataTable<T>({
           <tbody className="divide-y divide-slate-100">
             {rows.slice((active - 1) * 15, active * 15).map((row, index) => (
               <tr key={rowKey(row, index)} className="hover:bg-sky-50/40">
-                {columns.map((column) => (
-                  <td
-                    key={column.label}
-                    className={`px-4 py-3 ${column.numeric ? "whitespace-nowrap text-right tabular-nums" : "text-left"}`}
-                  >
-                    {column.cell(row)}
-                  </td>
-                ))}
+                {columns.map((column) => {
+                  const content = column.cell(row);
+                  const rendered = typeof content === "string" ? renderStatusBadge(content) : content;
+                  return (
+                    <td
+                      key={column.label}
+                      className={`px-4 py-3 ${column.numeric ? "whitespace-nowrap text-right tabular-nums" : "text-left"}`}
+                    >
+                      {rendered}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
             {!rows.length && (
@@ -709,13 +776,13 @@ export function SalesTable({ records }: { records: SalesRecord[] }) {
       cell: (row) => {
         const issues = getRecordIssues(row, lang);
         return issues.length === 0 ? (
-          <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+          <span className="inline-block rounded-md bg-[#d1fae5] px-2.5 py-0.5 text-xs font-semibold text-[#059669]">
             {isEn ? "0 Issues" : "0 Kendala"}
           </span>
         ) : (
           <span
             title={issues.join(", ")}
-            className="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800"
+            className="inline-block rounded-md bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800"
           >
             {issues.length} {isEn ? "Issues" : "Kendala"} ({issues[0]})
           </span>
@@ -758,8 +825,14 @@ export function SummaryTable({ rows, detail }: { rows: MonthlySummary[]; detail?
     columns.push({
       label: isEn ? "Details" : "Rincian",
       cell: (row) => (
-        <button type="button" className="font-semibold text-sky-700 underline" onClick={() => detail(row)}>
-          {isEn ? "View details" : "Lihat rincian"}
+        <button
+          type="button"
+          title={isEn ? "View details" : "Lihat rincian"}
+          aria-label={isEn ? `View details for ${row.company_name}` : `Lihat rincian ${row.company_name}`}
+          onClick={() => detail(row)}
+          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-sky-50 hover:text-sky-700"
+        >
+          <Eye size={16} />
         </button>
       ),
     });
@@ -801,30 +874,43 @@ export function HistoryTable({
     },
     { label: isEn ? "Rows" : "Baris", cell: (row) => number(row.total_rows), numeric: true },
     { label: isEn ? "Total Cost" : "Total Biaya", cell: (row) => money(row.total_cost_amount), numeric: true },
-    { label: "Status", cell: (row) => formatEvidenceStatus(row.status, isEn) },
+    { label: "Status", cell: (row) => renderStatusBadge(formatEvidenceStatus(row.status, isEn)) },
   ];
   if (onPreview || onDelete) {
     columns.push({
       label: isEn ? "Action" : "Tindakan",
-      cell: (row) => (
-        <div className="flex gap-3">
-          {onPreview && (
-            <button type="button" className="text-sky-700 underline" onClick={() => onPreview(row)}>
-              {isEn ? "Preview" : "Pratinjau"}
-            </button>
-          )}
-          {onDelete && (
-            <button
-              type="button"
-              disabled={row.is_validated || ["VALIDATED", "TERVALIDASI"].includes((row.status ?? "").trim().toUpperCase())}
-              className="text-red-700 underline disabled:cursor-not-allowed disabled:text-slate-400"
-              onClick={() => onDelete(row)}
-            >
-              {isEn ? "Delete" : "Hapus"}
-            </button>
-          )}
-        </div>
-      ),
+      cell: (row) => {
+        const deleteDisabled =
+          row.is_validated ||
+          ["VALIDATED", "TERVALIDASI"].includes((row.status ?? "").trim().toUpperCase());
+        return (
+          <div className="flex items-center gap-1.5">
+            {onPreview && (
+              <button
+                type="button"
+                title={isEn ? "Preview" : "Pratinjau"}
+                aria-label={isEn ? `Preview ${row.file_name}` : `Pratinjau ${row.file_name}`}
+                onClick={() => onPreview(row)}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-sky-50 hover:text-sky-700"
+              >
+                <Eye size={16} />
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                disabled={deleteDisabled}
+                title={isEn ? "Delete" : "Hapus"}
+                aria-label={isEn ? `Delete ${row.file_name}` : `Hapus ${row.file_name}`}
+                onClick={() => onDelete(row)}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent"
+              >
+                <Trash2 size={16} />
+              </button>
+            )}
+          </div>
+        );
+      },
     });
   }
   return <DataTable rows={rows} columns={columns} rowKey={(row) => row.upload_id} />;

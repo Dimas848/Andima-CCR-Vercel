@@ -13,6 +13,7 @@ import {
   HistoryTable,
   DataTable,
   Status,
+  ReDownloadIconButton,
   buttonClass,
 } from "@/components/c2-workspace";
 import {
@@ -52,9 +53,30 @@ function formatValidationNote(note: string | null | undefined, isEn: boolean): s
   return VALIDATION_NOTE_EN[clean.toLowerCase()] ?? clean;
 }
 
+function formatValidator(name?: string | null, role?: string | null, isEn = false): string {
+  const cleanName = (name ?? "").trim();
+  const cleanRole = (role ?? "").trim();
+  if (!cleanName && !cleanRole) return isEn ? "Not recorded" : "Belum tercatat";
+  if (!cleanRole) {
+    const match = cleanName.match(/^(.+?)\s*\(([^)]+)\)$/);
+    return match ? `${match[1].trim()} — ${match[2].trim()}` : cleanName;
+  }
+  if (!cleanName) return cleanRole;
+  const strippedName = cleanName.replace(/\s*\([^)]*\)\s*$/, "").trim();
+  if (cleanName.toLowerCase().includes(cleanRole.toLowerCase())) {
+    return strippedName ? `${strippedName} — ${cleanRole}` : cleanName;
+  }
+  return `${cleanName} — ${cleanRole}`;
+}
+
 function formatReportStatus(status: string, isEn: boolean): string {
-  if (!isEn) return status;
-  if (status.trim().toLowerCase() === "siap") return "Ready";
+  const normalized = (status ?? "").trim().toUpperCase();
+  if (normalized === "SIAP" || normalized === "READY") {
+    return isEn ? "Ready" : "Siap";
+  }
+  if (normalized === "VALIDATED" || normalized === "TERVALIDASI") {
+    return isEn ? "Validated" : "Tervalidasi";
+  }
   return status;
 }
 
@@ -90,6 +112,111 @@ function SuccessToast({
         >
           <X size={15} />
         </button>
+      </div>
+    </div>
+  );
+}
+
+function FullPageReportSkeleton() {
+  const { isEn } = useLang();
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={isEn ? "Loading report" : "Memuat laporan"}
+      className="-mt-4 space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
+    >
+      {/* 1. Skeleton Judul, Subjudul & 2 Tombol Unduh */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-2">
+          <div className="h-8 w-36 rounded bg-slate-200" />
+          <div className="h-4 w-80 max-w-full rounded bg-slate-200/80" />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <div className="h-10 w-44 rounded-lg bg-slate-200" />
+          <div className="h-10 w-40 rounded-lg bg-slate-200" />
+        </div>
+      </div>
+
+      {/* 2. Skeleton Baris Filter (Periode, Perusahaan, Muat Ulang) */}
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
+        <div className="min-w-44 flex-1 space-y-2">
+          <div className="h-3 w-16 rounded bg-slate-200" />
+          <div className="h-[42px] w-full rounded-lg bg-slate-200/80" />
+        </div>
+        <div className="min-w-44 flex-1 space-y-2">
+          <div className="h-3 w-20 rounded bg-slate-200" />
+          <div className="h-[42px] w-full rounded-lg bg-slate-200/80" />
+        </div>
+        <div className="h-[42px] w-28 rounded-lg bg-slate-200/80" />
+      </div>
+
+      {/* 3. Skeleton Card Pengesahan Periode (Grid 3 Kolom) */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="h-5 w-44 rounded bg-slate-200" />
+          <div className="h-6 w-32 rounded-md bg-emerald-100/80" />
+        </div>
+        <div className="grid gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, idx) => (
+            <div key={idx} className="space-y-2">
+              <div className="h-3 w-24 rounded bg-slate-200/80" />
+              <div className="h-4 w-44 rounded bg-slate-200" />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 4. Skeleton 3 Card Pratinjau Tabel */}
+      {[4, 5, 3].map((rowCount, cardIdx) => (
+        <div key={cardIdx} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-4 h-5 w-72 max-w-full rounded bg-slate-200" />
+          <div className="overflow-hidden rounded-lg border border-slate-200">
+            <div className="grid grid-cols-7 gap-4 bg-slate-50 px-4 py-3">
+              {Array.from({ length: 7 }).map((_, i) => (
+                <div key={i} className="h-3.5 rounded bg-slate-200" />
+              ))}
+            </div>
+            <div className="divide-y divide-slate-100">
+              {Array.from({ length: rowCount }).map((_, rowIdx) => (
+                <div key={rowIdx} className="grid grid-cols-7 items-center gap-4 px-4 py-3.5">
+                  {Array.from({ length: 7 }).map((__, colIdx) => (
+                    <div key={colIdx} className="h-3.5 rounded bg-slate-200/80" />
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ))}
+
+      {/* 5. Skeleton 2 Notice Banner */}
+      <div className="h-12 w-full rounded-lg border border-sky-200/70 bg-sky-50/70" />
+      <div className="h-14 w-full rounded-lg border border-sky-200/70 bg-sky-50/70" />
+
+      {/* 6. Skeleton Card Riwayat Pembuatan Laporan */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 h-5 w-56 rounded bg-slate-200" />
+        <div className="overflow-hidden rounded-lg border border-slate-200">
+          <div className="grid grid-cols-7 gap-4 bg-slate-50 px-4 py-3">
+            {Array.from({ length: 7 }).map((_, i) => (
+              <div key={i} className="h-3.5 rounded bg-slate-200" />
+            ))}
+          </div>
+          <div className="divide-y divide-slate-100">
+            {Array.from({ length: 3 }).map((_, rowIdx) => (
+              <div key={rowIdx} className="grid grid-cols-7 items-center gap-4 px-4 py-3.5">
+                <div className="h-3.5 w-40 rounded bg-slate-200" />
+                <div className="h-3.5 w-24 rounded bg-slate-200/80" />
+                <div className="h-3.5 w-28 rounded bg-slate-200/80" />
+                <div className="h-3.5 w-28 rounded bg-slate-200/80" />
+                <div className="h-3.5 w-32 rounded bg-slate-200/80" />
+                <div className="h-6 w-20 rounded-md bg-emerald-100/80" />
+                <div className="h-7 w-7 rounded-lg bg-slate-200/80" />
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -201,35 +328,7 @@ export default function ReportPage() {
   }
 
   return (
-    <Workspace
-      title=""
-      description=""
-      action={
-        <div className="flex flex-wrap gap-2">
-          {(["xlsx", "csv"] as const).map((format) => (
-            <button
-              key={format}
-              type="button"
-              className={buttonClass}
-              disabled={busy || isLoading || !isValidated}
-              onClick={() => void download(format)}
-            >
-              {busy
-                ? isEn
-                  ? "Preparing…"
-                  : "Menyiapkan…"
-                : format === "xlsx"
-                ? isEn
-                  ? "Download Excel (.xlsx)"
-                  : "Unduh Excel (.xlsx)"
-                : isEn
-                ? "Download CSV (.csv)"
-                : "Unduh CSV (.csv)"}
-            </button>
-          ))}
-        </div>
-      }
-    >
+    <Workspace title="" description="">
       {toastLines && (
         <SuccessToast
           title={isEn ? "SUCCEED" : "BERHASIL"}
@@ -238,154 +337,213 @@ export default function ReportPage() {
         />
       )}
 
-      <Filters
-        {...filter}
-        loading={isLoading || options.loading || history.loading}
-        onPeriod={(value) => {
-          filter.setPeriod(value);
-          setError(undefined);
-          setNotice(undefined);
-        }}
-        company={company}
-        companies={options.data?.companies}
-        onCompany={setCompany}
-        refresh={() => {
-          filter.reload();
-          result.reload();
-          options.reload();
-          history.reload();
-        }}
-      />
-
-      <LoadState
-        loading={isLoading}
-        error={!isLoading ? loadError : undefined}
-        onRetry={result.reload}
-        variant="report"
-      />
-
-      {error && <Notice error>{error}</Notice>}
-      {notice && <Notice>{notice}</Notice>}
-
-      {!isLoading && !loadError && !filter.period && (
-        <Notice>
-          {isEn
-            ? "No report period available yet. Upload and validate a Company Sales Report first."
-            : "Belum ada periode laporan. Unggah dan validasi Laporan Penjualan Perusahaan terlebih dahulu."}
-        </Notice>
-      )}
-
-      {!isLoading && !loadError && result.data && (
+      {isLoading && !loadError ? (
+        <FullPageReportSkeleton />
+      ) : (
         <>
-          <Card title={isEn ? "Period Validation" : "Pengesahan Periode"} action={<Status validated={isValidated} />}>
-            <p className="text-sm">
-              {result.data.validation?.validated_by ||
-                (isEn ? "Validator identity not recorded" : "Identitas pengesah belum tercatat")}{" "}
-              · {formatTimestamp(result.data.validation?.validated_at, lang)}
-            </p>
-            <p className="mt-2 text-sm text-slate-500">
-              {formatValidationNote(result.data.validation?.validation_notes, isEn)}
-            </p>
-          </Card>
+          {/* Header Halaman (Rapat ke Atas, Tebal & Hitam, Sejajar dengan 2 Tombol Unduh) */}
+          <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
+                {isEn ? "Report" : "Laporan"}
+              </h1>
+              <p className="mt-1 text-sm font-medium text-slate-700">
+                {isEn
+                  ? "Generate and download Excel & CSV reports for analysis and audit"
+                  : "Buat dan unduh laporan Excel untuk kebutuhan analisis dan audit"}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(["xlsx", "csv"] as const).map((format) => (
+                <button
+                  key={format}
+                  type="button"
+                  className={buttonClass}
+                  disabled={busy || isLoading || !isValidated}
+                  onClick={() => void download(format)}
+                >
+                  {busy
+                    ? isEn
+                      ? "Preparing…"
+                      : "Menyiapkan…"
+                    : format === "xlsx"
+                    ? isEn
+                      ? "Download Excel (.xlsx)"
+                      : "Unduh Excel (.xlsx)"
+                    : isEn
+                    ? "Download CSV (.csv)"
+                    : "Unduh CSV (.csv)"}
+                </button>
+              ))}
+            </div>
+          </div>
 
-          <Card
-            title={
-              isEn
-                ? "Cost, Share, Tax & Profit Summary Preview"
-                : "Pratinjau Ringkasan Biaya, Persentase, Pajak, dan Keuntungan"
-            }
-          >
-            <SummaryTable rows={result.data.companies} />
-          </Card>
-
-          <Card
-            title={
-              isEn
-                ? "CSV Detail Preview · 14 Data Upload Columns"
-                : "Pratinjau Rincian CSV · 14 Kolom Unggah Data"
-            }
-          >
-            <SalesTable records={result.data.records} />
-          </Card>
-
-          <Card
-            title={
-              isEn
-                ? "Document Evidence Timestamp History"
-                : "Riwayat Stempel Waktu Bukti Dokumen"
-            }
-          >
-            <HistoryTable rows={result.data.evidence} />
-          </Card>
-
-          <Notice>
-            {isEn
-              ? "Excel contents: Sheet 1 — Company Summary & Share; Sheet 2 — Customer Cost & Tax Breakdown; Sheet 3 — Evidence Timestamps & Validation Status."
-              : "Isi Excel: Lembar 1 — Ringkasan & Persentase Perusahaan; Lembar 2 — Rincian Biaya Pelanggan & Pajak; Lembar 3 — Stempel Waktu Bukti & Status Validasi."}
-          </Notice>
-          <Notice>
-            {isEn
-              ? "The CSV file contains transaction details with the exact 14 Data Upload columns, fixed column order, UTF-8 encoding, and plain numeric amounts without thousand separators. Period and company filters apply to both formats. The three-sheet Excel file is a final report format, not meant for re-uploading."
-              : "Berkas CSV berisi rincian transaksi dengan tepat 14 kolom Unggah Data, urutan kolom tetap, pengodean UTF-8, dan nominal angka tanpa pemisah ribuan. Filter periode dan perusahaan berlaku pada kedua format. Berkas Excel tiga lembar adalah format laporan akhir, bukan berkas untuk diunggah ulang."}
-          </Notice>
-        </>
-      )}
-
-      {!isLoading && (
-        <Card title={isEn ? "Report Generation History" : "Riwayat Pembuatan Laporan"}>
-          <LoadState
-            loading={history.loading}
-            error={history.error}
-            onRetry={history.reload}
-            variant="table-inner"
-            rows={3}
+          <Filters
+            {...filter}
+            loading={isLoading || options.loading || history.loading}
+            onPeriod={(value) => {
+              filter.setPeriod(value);
+              setError(undefined);
+              setNotice(undefined);
+            }}
+            company={company}
+            companies={options.data?.companies}
+            onCompany={setCompany}
+            refresh={() => {
+              filter.reload();
+              result.reload();
+              options.reload();
+              history.reload();
+            }}
           />
-          {!history.loading && history.data && (
-            <DataTable
-              rows={history.data}
-              rowKey={(row) => row.report_id}
-              columns={[
-                { label: isEn ? "Report" : "Laporan", cell: (row) => row.report_type },
-                { label: isEn ? "Period" : "Periode", cell: (row) => formatPeriodLabel(row.periode, lang) },
-                {
-                  label: isEn ? "Company" : "Perusahaan",
-                  cell: (row) =>
-                    row.company_filter === "ALL" || row.company_filter === "Semua Perusahaan"
-                      ? isEn
-                        ? "All companies"
-                        : "Semua perusahaan"
-                      : row.company_filter,
-                },
-                {
-                  label: isEn ? "Generated by" : "Dibuat oleh",
-                  cell: (row) => row.generated_by || (isEn ? "Not recorded" : "Belum tercatat"),
-                },
-                { label: isEn ? "Time" : "Waktu", cell: (row) => formatTimestamp(row.created_at, lang) },
-                { label: "Status", cell: (row) => formatReportStatus(row.status, isEn) },
-                {
-                  label: isEn ? "Re-download" : "Unduh ulang",
-                  cell: (row) =>
-                    row.periode === "Semua Periode" ? (
-                      isEn ? (
-                        "Legacy history format"
-                      ) : (
-                        "Format riwayat lama"
-                      )
-                    ) : (
-                      <button
-                        type="button"
-                        className="text-sky-700 underline disabled:opacity-50"
-                        disabled={busy}
-                        onClick={() => void download(row.report_type.includes("CSV") ? "csv" : "xlsx", row)}
-                      >
-                        {isEn ? "Download" : "Unduh"} {row.report_type.includes("CSV") ? "CSV" : "Excel"}
-                      </button>
-                    ),
-                },
-              ]}
-            />
+
+          {loadError && <LoadState loading={false} error={loadError} onRetry={result.reload} />}
+          {error && <Notice error>{error}</Notice>}
+          {notice && <Notice>{notice}</Notice>}
+
+          {!loadError && !filter.period && (
+            <Notice>
+              {isEn
+                ? "No report period available yet. Upload and validate a Company Sales Report first."
+                : "Belum ada periode laporan. Unggah dan validasi Laporan Penjualan Perusahaan terlebih dahulu."}
+            </Notice>
           )}
-        </Card>
+
+          {!loadError && result.data && (
+            <>
+              <Card
+                title={isEn ? "Period Validation" : "Pengesahan Periode"}
+                action={<Status validated={isValidated} />}
+              >
+                <dl className="grid gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-4 text-sm sm:grid-cols-3">
+                  <div>
+                    <dt className="text-xs font-medium text-slate-500">
+                      {isEn ? "Validated by" : "Disahkan oleh"}
+                    </dt>
+                    <dd className="mt-1 font-medium text-slate-900">
+                      {formatValidator(
+                        result.data.validation?.validated_by,
+                        result.data.validation?.validated_by_role,
+                        isEn
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-medium text-slate-500">
+                      {isEn ? "Validated at" : "Waktu pengesahan"}
+                    </dt>
+                    <dd className="mt-1 font-medium text-slate-900">
+                      {formatTimestamp(result.data.validation?.validated_at, lang)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-medium text-slate-500">
+                      {isEn ? "Notes" : "Catatan"}
+                    </dt>
+                    <dd className="mt-1 font-medium text-slate-900">
+                      {formatValidationNote(result.data.validation?.validation_notes, isEn)}
+                    </dd>
+                  </div>
+                </dl>
+              </Card>
+
+              <Card
+                title={
+                  isEn
+                    ? "Cost, Share, Tax & Profit Summary Preview"
+                    : "Pratinjau Ringkasan Biaya, Persentase, Pajak, dan Keuntungan"
+                }
+              >
+                <SummaryTable rows={result.data.companies} />
+              </Card>
+
+              <Card
+                title={
+                  isEn
+                    ? "CSV Detail Preview · 14 Data Upload Columns"
+                    : "Pratinjau Rincian CSV · 14 Kolom Unggah Data"
+                }
+              >
+                <SalesTable records={result.data.records} />
+              </Card>
+
+              <Card
+                title={
+                  isEn
+                    ? "Document Evidence Timestamp History"
+                    : "Riwayat Stempel Waktu Bukti Dokumen"
+                }
+              >
+                <HistoryTable rows={result.data.evidence} />
+              </Card>
+
+              <Notice>
+                {isEn
+                  ? "Excel contents: Sheet 1 — Company Summary & Share; Sheet 2 — Customer Cost & Tax Breakdown; Sheet 3 — Evidence Timestamps & Validation Status."
+                  : "Isi Excel: Lembar 1 — Ringkasan & Persentase Perusahaan; Lembar 2 — Rincian Biaya Pelanggan & Pajak; Lembar 3 — Stempel Waktu Bukti & Status Validasi."}
+              </Notice>
+              <Notice>
+                {isEn
+                  ? "The CSV file contains transaction details with the exact 14 Data Upload columns, fixed column order, UTF-8 encoding, and plain numeric amounts without thousand separators. Period and company filters apply to both formats. The three-sheet Excel file is a final report format, not meant for re-uploading."
+                  : "Berkas CSV berisi rincian transaksi dengan tepat 14 kolom Unggah Data, urutan kolom tetap, pengodean UTF-8, dan nominal angka tanpa pemisah ribuan. Filter periode dan perusahaan berlaku pada kedua format. Berkas Excel tiga lembar adalah format laporan akhir, bukan berkas untuk diunggah ulang."}
+              </Notice>
+            </>
+          )}
+
+          <Card title={isEn ? "Report Generation History" : "Riwayat Pembuatan Laporan"}>
+            <LoadState
+              loading={history.loading}
+              error={history.error}
+              onRetry={history.reload}
+              variant="table-inner"
+              rows={3}
+            />
+            {!history.loading && history.data && (
+              <DataTable
+                rows={history.data}
+                rowKey={(row) => row.report_id}
+                columns={[
+                  { label: isEn ? "Report" : "Laporan", cell: (row) => row.report_type },
+                  { label: isEn ? "Period" : "Periode", cell: (row) => formatPeriodLabel(row.periode, lang) },
+                  {
+                    label: isEn ? "Company" : "Perusahaan",
+                    cell: (row) =>
+                      row.company_filter === "ALL" || row.company_filter === "Semua Perusahaan"
+                        ? isEn
+                          ? "All companies"
+                          : "Semua perusahaan"
+                        : row.company_filter,
+                  },
+                  {
+                    label: isEn ? "Generated by" : "Dibuat oleh",
+                    cell: (row) => row.generated_by || (isEn ? "Not recorded" : "Belum tercatat"),
+                  },
+                  { label: isEn ? "Time" : "Waktu", cell: (row) => formatTimestamp(row.created_at, lang) },
+                  { label: "Status", cell: (row) => formatReportStatus(row.status, isEn) },
+                  {
+                    label: isEn ? "Re-download" : "Unduh ulang",
+                    cell: (row) =>
+                      row.periode === "Semua Periode" ? (
+                        <span className="text-xs text-slate-400">
+                          {isEn ? "Legacy history format" : "Format riwayat lama"}
+                        </span>
+                      ) : (
+                        <ReDownloadIconButton
+                          disabled={busy}
+                          title={
+                            isEn
+                              ? `Download ${row.report_type.includes("CSV") ? "CSV" : "Excel"}`
+                              : `Unduh ${row.report_type.includes("CSV") ? "CSV" : "Excel"}`
+                          }
+                          onClick={() => void download(row.report_type.includes("CSV") ? "csv" : "xlsx", row)}
+                        />
+                      ),
+                  },
+                ]}
+              />
+            )}
+          </Card>
+        </>
       )}
     </Workspace>
   );
