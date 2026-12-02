@@ -471,7 +471,7 @@ export default function DataUploadPage() {
               : "Impor data biaya bulanan melalui CSV atau Excel"}
           </p>
         </div>
-        <Link href="/evidence" className={secondaryClass}>
+        <Link href="/evidence" className={buttonClass}>
           {isEn ? "View Evidence" : "Lihat Bukti Dokumen"}
         </Link>
       </div>
