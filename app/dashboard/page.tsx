@@ -219,8 +219,8 @@ export default function DashboardPage() {
           </h1>
           <p className="mt-1 text-sm font-medium text-slate-700">
             {isEn
-              ? "Summary of monthly cost performance and key anomalies"
-              : "Ringkasan kinerja biaya bulanan dan anomali utama"}
+              ? "Summary of monthly cost and tax performance"
+              : "Ringkasan kinerja biaya dan pajak bulanan"}
           </p>
         </div>
         <Link href="/data-upload" className={buttonClass}>
