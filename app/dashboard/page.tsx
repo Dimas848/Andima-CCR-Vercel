@@ -8,9 +8,7 @@ import {
   Filters,
   LoadState,
   Notice,
-  SummaryTable,
   Status,
-  countRecordsIssues,
   buttonClass,
 } from "@/components/c2-workspace";
 import {
@@ -22,7 +20,6 @@ import {
   useFilter,
   usePeriod,
   type DashboardData,
-  type CustomerData,
 } from "@/lib/c2-client";
 import { formatPeriodLabel, useLang } from "@/lib/c2-i18n";
 
@@ -52,9 +49,9 @@ function DashboardContentSkeleton() {
         <div className="h-4 w-28 rounded bg-slate-200/80" />
       </div>
 
-      {/* 8 Tile KPI */}
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 8 }).map((_, i) => (
+      {/* 6 Tile KPI (3 kolom x 2 baris) */}
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, i) => (
           <div
             key={i}
             className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)]"
@@ -107,31 +104,6 @@ function DashboardContentSkeleton() {
           </div>
         </div>
       </div>
-
-      {/* Tabel Ringkasan */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 h-5 w-52 rounded bg-slate-200" />
-        <div className="overflow-hidden rounded-lg border border-slate-200">
-          <div className="grid grid-cols-8 gap-4 bg-slate-50 px-4 py-3">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="h-3.5 rounded bg-slate-200" />
-            ))}
-          </div>
-          <div className="divide-y divide-slate-100">
-            {Array.from({ length: 5 }).map((_, rowIdx) => (
-              <div key={rowIdx} className="grid grid-cols-8 items-center gap-4 px-4 py-3.5">
-                <div className="space-y-1.5">
-                  <div className="h-3 w-16 rounded bg-slate-200/80" />
-                  <div className="h-3.5 w-32 rounded bg-slate-200" />
-                </div>
-                {Array.from({ length: 7 }).map((__, colIdx) => (
-                  <div key={colIdx} className="ml-auto h-3.5 w-20 rounded bg-slate-200/80" />
-                ))}
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
@@ -145,15 +117,6 @@ export default function DashboardPage() {
   const all = useApi<DashboardData>(
     filter.period
       ? query("/api/v1/cost-analytics/dashboard-summary", {
-          period: filter.period,
-          company: "ALL",
-        })
-      : null
-  );
-
-  const details = useApi<CustomerData>(
-    filter.period
-      ? query("/api/v1/cost-analytics/customers", {
           period: filter.period,
           company: "ALL",
         })
@@ -174,11 +137,15 @@ export default function DashboardPage() {
     key: "sum_sub_total" | "sum_vat" | "sum_pph23" | "sum_others" | "sum_dip_iata" | "sum_total_cost"
   ) => rows.reduce((total, row) => total + amount(row[key]), 0);
 
-  const issueCount = useMemo(() => {
-    const records = details.data?.records ?? [];
-    const scoped = company === "ALL" ? records : records.filter((r) => r.company_name === company);
-    return countRecordsIssues(scoped);
-  }, [details.data?.records, company]);
+  const vat11 = sum("sum_vat");
+  const vat1_1 = rows.reduce((total, row) => {
+    const raw = (row as unknown as Record<string, unknown>).sum_vat_1_1;
+    const val = typeof raw === "number" || typeof raw === "string" ? Number(raw) : 0;
+    return total + (Number.isFinite(val) ? val : 0);
+  }, 0);
+  const pph23 = sum("sum_pph23");
+  const othersTax = sum("sum_others");
+  const totalTaxPaid = vat11 + vat1_1 + pph23 + othersTax;
 
   const chartTotal = useMemo(
     () => rows.reduce((acc, row) => acc + amount(row.sum_total_cost), 0),
@@ -209,62 +176,36 @@ export default function DashboardPage() {
 
   const kpiItems = [
     {
-      label: isEn ? "1. Total Companies" : "1. Total Perusahaan",
-      value: number(rows.length),
-      detail: isEn ? "Customers in period" : "Pelanggan dalam periode",
-      alert: false,
-    },
-    {
-      label: isEn ? "2. Tax Base (DPP)" : "2. DPP (Dasar Pengenaan Pajak)",
+      label: isEn ? "Tax Base (DPP)" : "DPP (Dasar Pengenaan Pajak)",
       value: money(sum("sum_sub_total")),
       detail: isEn ? "Tax calculation basis" : "Basis perhitungan pajak",
-      alert: false,
     },
     {
-      label: isEn ? "3. VAT (11%)" : "3. PPN (VAT 11%)",
-      value: money(sum("sum_vat")),
+      label: isEn ? "VAT (11%)" : "PPN (VAT 11%)",
+      value: money(vat11),
       detail: isEn ? "Value-Added Tax" : "Pajak Pertambahan Nilai",
-      alert: false,
     },
     {
-      label: isEn ? "4. WHT PPh 23 (2%)" : "4. PPh 23 (2%)",
-      value: money(sum("sum_pph23")),
+      label: isEn ? "WHT PPh 23 (2%)" : "PPh 23 (2%)",
+      value: money(pph23),
       detail: isEn ? "Withheld by customer" : "Dipungut oleh pelanggan",
-      alert: false,
     },
     {
-      label: isEn ? "5. Others" : "5. Lain-lain",
-      value: money(sum("sum_others")),
-      detail: isEn ? "PPh 22 / PPh 26 / other costs" : "PPh 22 / PPh 26 / biaya lain",
-      alert: false,
+      label: "Others Tax",
+      value: money(othersTax),
+      detail: isEn ? "PPh 22 / PPh 26 / other taxes" : "PPh 22 / PPh 26 / pajak lain",
     },
     {
-      label: "6. DIP IATA",
+      label: "DIP IATA",
       value: money(sum("sum_dip_iata")),
       detail: isEn ? "IATA organization fees" : "Biaya organisasi IATA",
-      alert: false,
     },
     {
-      label: isEn ? "7. Total Monthly Cost" : "7. Total Biaya Bulanan",
-      value: money(sum("sum_total_cost")),
-      detail: isEn ? "Accumulation of all costs" : "Akumulasi seluruh biaya",
-      alert: false,
-    },
-    {
-      label: isEn ? "8. Total Issues" : "8. Total Kendala",
-      value: details.loading ? "..." : `${number(issueCount)} ${isEn ? "Issues" : "Kendala"}`,
-      detail: details.loading
-        ? isEn
-          ? "Checking transactions..."
-          : "Memeriksa transaksi..."
-        : issueCount > 0
-        ? isEn
-          ? "Review required in details"
-          : "Perlu pemeriksaan pada rincian"
-        : isEn
-        ? "All transactions valid"
-        : "Seluruh transaksi sesuai",
-      alert: !details.loading && issueCount > 0,
+      label: "Total Tax Paid",
+      value: money(totalTaxPaid),
+      detail: isEn
+        ? "VAT 11% + VAT 1.1% + WHT + Others Tax"
+        : "PPN 11% + PPN 1,1% + PPh 23 + Others Tax",
     },
   ];
 
@@ -297,7 +238,6 @@ export default function DashboardPage() {
         refresh={() => {
           filter.reload();
           all.reload();
-          details.reload();
         }}
       />
 
@@ -322,20 +262,14 @@ export default function DashboardPage() {
                 <span className="font-medium text-slate-500">{formatPeriodLabel(filter.period, lang)}</span>
               </div>
 
-              <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
                 {kpiItems.map((item) => (
                   <div
                     key={item.label}
-                    className={`rounded-xl border bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)] ${
-                      item.alert ? "border-rose-200 bg-rose-50/30" : "border-slate-100"
-                    }`}
+                    className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)]"
                   >
                     <p className="text-xs font-medium text-slate-500">{item.label}</p>
-                    <p
-                      className={`mt-2 text-lg font-bold tracking-tight sm:text-xl ${
-                        item.alert ? "text-rose-600" : "text-slate-900"
-                      }`}
-                    >
+                    <p className="mt-2 text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
                       {item.value}
                     </p>
                     <p className="mt-1.5 text-[11px] text-slate-400">{item.detail}</p>
@@ -394,8 +328,8 @@ export default function DashboardPage() {
                   ) : (
                     <p className="py-12 text-center text-sm text-slate-500">
                       {isEn
-                        ? "Share chart is available for positive total costs without negative components. Source values remain available in the table."
-                        : "Grafik porsi tersedia untuk total biaya positif tanpa komponen negatif. Nilai sumber tetap tersedia dalam tabel."}
+                        ? "Share chart is available for positive total costs without negative components."
+                        : "Grafik porsi tersedia untuk total biaya positif tanpa komponen negatif."}
                     </p>
                   )}
                   <p className="mt-4 text-xs text-slate-400">
@@ -443,10 +377,6 @@ export default function DashboardPage() {
                   </div>
                 </Card>
               </div>
-
-              <Card title={isEn ? "Company Cost & Tax Summary" : "Ringkasan Biaya & Pajak Perusahaan"}>
-                <SummaryTable rows={rows} />
-              </Card>
             </>
           )}
         </>
@@ -454,3 +384,4 @@ export default function DashboardPage() {
     </Workspace>
   );
 }
+

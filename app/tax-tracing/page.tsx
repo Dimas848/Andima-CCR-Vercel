@@ -1,23 +1,21 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Eye, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
+import { Eye, RefreshCw, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   Workspace,
   LoadState,
   Card,
-  Kpis,
   DataTable,
-  SalesTable,
   Modal,
   Notice,
-  countRecordsIssues,
   buttonClass,
   secondaryClass,
   fieldClass,
   type Column,
 } from "@/components/c2-workspace";
 import {
+  amount,
   money,
   number,
   query,
@@ -27,6 +25,7 @@ import {
   type TaxData,
   type TaxSummary,
   type CustomerData,
+  type SalesRecord,
 } from "@/lib/c2-client";
 import { formatPeriodLabel, useLang } from "@/lib/c2-i18n";
 
@@ -42,6 +41,22 @@ type SummaryBucket = {
   total_dip_iata: number;
   total_cost: number;
 };
+
+type CompanyBreakdownRow = {
+  customer_code: string;
+  company_name: string;
+  job_count: number;
+  invoice_nominal: number;
+  sub_total: number;
+  vat_amount: number;
+  pph23_amount: number;
+  others_cost: number;
+  dip_iata_cost: number;
+  total_cost: number;
+  share_pct: number;
+};
+
+type FilterErrorMap = Partial<Record<"period" | "company" | "dest", "empty" | "invalid">>;
 
 function readAmount(record: Record<string, unknown>, keys: string[]): number {
   for (const key of keys) {
@@ -64,8 +79,9 @@ function TaxTracingContentSkeleton() {
       aria-label={isEn ? "Loading tax component tracing" : "Memuat rekapitulasi pajak"}
       className="space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
     >
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 8 }).map((_, i) => (
+      {/* 6 Tile KPI (3 kolom x 2 baris) */}
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, i) => (
           <div
             key={i}
             className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)]"
@@ -77,29 +93,32 @@ function TaxTracingContentSkeleton() {
         ))}
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 h-5 w-80 max-w-full rounded bg-slate-200" />
-        <div className="overflow-hidden rounded-lg border border-slate-200">
-          <div className="grid grid-cols-8 gap-4 bg-slate-50 px-4 py-3">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="h-3.5 rounded bg-slate-200" />
-            ))}
-          </div>
-          <div className="divide-y divide-slate-100">
-            {Array.from({ length: 5 }).map((_, rowIdx) => (
-              <div key={rowIdx} className="grid grid-cols-8 items-center gap-4 px-4 py-3.5">
-                <div className="space-y-1.5">
-                  <div className="h-3 w-16 rounded bg-slate-200/80" />
-                  <div className="h-3.5 w-32 rounded bg-slate-200" />
+      {/* 3 Skeleton Tabel */}
+      {[48, 72, 80].map((titleWidth, tableIdx) => (
+        <div key={tableIdx} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-4 h-5 max-w-full rounded bg-slate-200" style={{ width: `${titleWidth * 4}px` }} />
+          <div className="overflow-hidden rounded-lg border border-slate-200">
+            <div className="grid grid-cols-8 gap-4 bg-slate-50 px-4 py-3">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="h-3.5 rounded bg-slate-200" />
+              ))}
+            </div>
+            <div className="divide-y divide-slate-100">
+              {Array.from({ length: 4 }).map((_, rowIdx) => (
+                <div key={rowIdx} className="grid grid-cols-8 items-center gap-4 px-4 py-3.5">
+                  <div className="space-y-1.5">
+                    <div className="h-3 w-16 rounded bg-slate-200/80" />
+                    <div className="h-3.5 w-32 rounded bg-slate-200" />
+                  </div>
+                  {Array.from({ length: 7 }).map((__, colIdx) => (
+                    <div key={colIdx} className="ml-auto h-3.5 w-20 rounded bg-slate-200/80" />
+                  ))}
                 </div>
-                {Array.from({ length: 7 }).map((__, colIdx) => (
-                  <div key={colIdx} className="ml-auto h-3.5 w-20 rounded bg-slate-200/80" />
-                ))}
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      ))}
     </div>
   );
 }
@@ -109,7 +128,7 @@ function ModalSearchField({
   value,
   allLabel,
   options,
-  hasError,
+  errorMessage,
   onChange,
   onClearError,
 }: {
@@ -117,12 +136,13 @@ function ModalSearchField({
   value: string;
   allLabel: string;
   options: { value: string; label: string; badge?: string }[];
-  hasError: boolean;
+  errorMessage?: string;
   onChange: (next: string) => void;
   onClearError: () => void;
 }) {
   const { isEn } = useLang();
   const inputId = useId();
+  const errorId = useId();
   const fieldName = label.toLowerCase().replace(/[^a-z0-9]+/g, "_") || "filter_field";
   const boxRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -137,6 +157,7 @@ function ModalSearchField({
     return () => document.removeEventListener("mousedown", handleOutside);
   }, []);
 
+  const hasError = Boolean(errorMessage);
   const isAllSelected = value.trim().toLowerCase() === allLabel.toLowerCase();
   const keyword = isAllSelected ? "" : value.trim().toLowerCase();
   const filtered = keyword
@@ -156,13 +177,18 @@ function ModalSearchField({
         {label}
       </label>
       <div className="relative flex items-center">
-        <Search size={15} className="pointer-events-none absolute left-3 text-slate-400" />
+        <Search
+          size={15}
+          className={`pointer-events-none absolute left-3 ${hasError ? "text-red-400" : "text-slate-400"}`}
+        />
         <input
           id={inputId}
           name={fieldName}
           type="text"
           role="combobox"
           aria-expanded={open}
+          aria-invalid={hasError}
+          aria-describedby={hasError ? errorId : undefined}
           placeholder={isEn ? "Search" : "Cari"}
           value={value}
           onFocus={() => {
@@ -175,7 +201,7 @@ function ModalSearchField({
             setOpen(true);
           }}
           className={`${fieldClass} h-[42px] pl-9 ${value ? "pr-9" : ""} ${
-            hasError ? "border-red-300 focus:outline-red-500" : ""
+            hasError ? "border-red-400 bg-red-50/30 focus:outline-red-500" : ""
           }`}
         />
         {value && (
@@ -193,6 +219,12 @@ function ModalSearchField({
           </button>
         )}
       </div>
+
+      {errorMessage && (
+        <p id={errorId} role="alert" className="mt-1.5 text-xs font-medium text-red-600">
+          {errorMessage}
+        </p>
+      )}
 
       {open && (
         <div className="absolute left-0 right-0 z-40 mt-1 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
@@ -258,7 +290,7 @@ export default function TaxTracingPage() {
   const [draftPeriod, setDraftPeriod] = useState("");
   const [draftCompany, setDraftCompany] = useState("");
   const [draftDest, setDraftDest] = useState("");
-  const [filterErrors, setFilterErrors] = useState<("period" | "company" | "dest")[]>([]);
+  const [filterErrors, setFilterErrors] = useState<FilterErrorMap>({});
 
   const allCompaniesLabel = isEn ? "All companies" : "Semua perusahaan";
   const allDestsLabel = isEn ? "All destinations" : "Semua destinasi";
@@ -378,7 +410,79 @@ export default function TaxTracingPage() {
   const isLoading = filter.loading || result.loading;
   const loadError = filter.error || result.error || options.error;
 
-  const allIssues = useMemo(() => countRecordsIssues(data?.records ?? []), [data?.records]);
+  // Tabel 1: Rincian Per Perusahaan (dari Customer Cost, mengikuti semua filter aktif)
+  const companyBreakdownRows = useMemo<CompanyBreakdownRow[]>(() => {
+    const records = data?.records ?? [];
+    if (!records.length) return [];
+
+    const companyCodeMap = new Map(
+      (data?.companies ?? []).map((item) => [item.company_name, item.customer_code])
+    );
+
+    const periodTotalCost =
+      (options.data?.records ?? []).reduce(
+        (acc, row) => acc + readAmount(row as unknown as Record<string, unknown>, ["total_cost"]),
+        0
+      ) ||
+      records.reduce(
+        (acc, row) => acc + readAmount(row as unknown as Record<string, unknown>, ["total_cost"]),
+        0
+      );
+
+    const map = new Map<string, CompanyBreakdownRow>();
+    for (const row of records) {
+      const r = row as unknown as Record<string, unknown>;
+      const companyName = row.company_name;
+      const customerCode =
+        (typeof r.customer_code === "string" && r.customer_code) ||
+        companyCodeMap.get(companyName) ||
+        companyName;
+
+      const invoiceNominal = readAmount(r, ["invoice_nominal"]);
+      const subTotal = readAmount(r, ["sub_total"]);
+      const vatAmount = readAmount(r, ["vat_amount", "vat_11"]);
+      const pph23Amount = readAmount(r, ["pph23_amount", "pph_23"]);
+      const othersCost = readAmount(r, ["others_cost", "others_only"]);
+      const dipIataCost = readAmount(r, ["dip_iata_cost", "dip_iata"]);
+      const totalCost = readAmount(r, ["total_cost"]);
+
+      const existing = map.get(companyName);
+      if (existing) {
+        existing.job_count += 1;
+        existing.invoice_nominal += invoiceNominal;
+        existing.sub_total += subTotal;
+        existing.vat_amount += vatAmount;
+        existing.pph23_amount += pph23Amount;
+        existing.others_cost += othersCost;
+        existing.dip_iata_cost += dipIataCost;
+        existing.total_cost += totalCost;
+      } else {
+        map.set(companyName, {
+          customer_code: customerCode,
+          company_name: companyName,
+          job_count: 1,
+          invoice_nominal: invoiceNominal,
+          sub_total: subTotal,
+          vat_amount: vatAmount,
+          pph23_amount: pph23Amount,
+          others_cost: othersCost,
+          dip_iata_cost: dipIataCost,
+          total_cost: totalCost,
+          share_pct: 0,
+        });
+      }
+    }
+
+    return [...map.values()]
+      .map((item) => ({
+        ...item,
+        share_pct:
+          periodTotalCost > 0
+            ? Number(((item.total_cost / periodTotalCost) * 100).toFixed(2))
+            : 0,
+      }))
+      .sort((a, b) => a.customer_code.localeCompare(b.customer_code));
+  }, [data?.records, data?.companies, options.data?.records]);
 
   const periodOptions = useMemo(
     () => [...new Set([filter.period, ...filter.periods].filter(Boolean))],
@@ -428,21 +532,54 @@ export default function TaxTracingPage() {
     setDraftPeriod(filter.period);
     setDraftCompany(company === "ALL" ? "" : company);
     setDraftDest(dest === "ALL" ? "" : dest);
-    setFilterErrors([]);
+    setFilterErrors({});
     setFilterOpen(true);
   }
 
+  function clearFieldError(key: "period" | "company" | "dest") {
+    setFilterErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function getFieldErrorMessage(key: "period" | "company" | "dest"): string | undefined {
+    const err = filterErrors[key];
+    if (!err) return undefined;
+    if (key === "period") {
+      return isEn ? "Please select a period." : "Mohon pilih periode terlebih dahulu.";
+    }
+    if (key === "company") {
+      return err === "empty"
+        ? isEn
+          ? "Please select a company."
+          : "Mohon pilih perusahaan terlebih dahulu."
+        : isEn
+        ? "Company not found. Please select from the list."
+        : "Perusahaan tidak ditemukan. Pilih dari daftar.";
+    }
+    return err === "empty"
+      ? isEn
+        ? "Please select a city or destination."
+        : "Mohon pilih kota/destinasi terlebih dahulu."
+      : isEn
+      ? "Destination not found. Please select from the list."
+      : "Destinasi tidak ditemukan. Pilih dari daftar.";
+  }
+
   function applyFilter() {
-    const invalid: ("period" | "company" | "dest")[] = [];
+    const nextErrors: FilterErrorMap = {};
 
     if (!draftPeriod.trim()) {
-      invalid.push("period");
+      nextErrors.period = "empty";
     }
 
     let resolvedCompany = "ALL";
     const companyInput = draftCompany.trim().toLowerCase();
     if (!companyInput) {
-      invalid.push("company");
+      nextErrors.company = "empty";
     } else if (companyInput === "all" || companyInput === allCompaniesLabel.toLowerCase()) {
       resolvedCompany = "ALL";
     } else {
@@ -461,14 +598,14 @@ export default function TaxTracingPage() {
       if (partial) {
         resolvedCompany = partial.value;
       } else {
-        invalid.push("company");
+        nextErrors.company = "invalid";
       }
     }
 
     let resolvedDest = "ALL";
     const destInput = draftDest.trim().toLowerCase();
     if (!destInput) {
-      invalid.push("dest");
+      nextErrors.dest = "empty";
     } else if (destInput === "all" || destInput === allDestsLabel.toLowerCase()) {
       resolvedDest = "ALL";
     } else {
@@ -477,12 +614,12 @@ export default function TaxTracingPage() {
       if (partial) {
         resolvedDest = partial.value;
       } else {
-        invalid.push("dest");
+        nextErrors.dest = "invalid";
       }
     }
 
-    if (invalid.length > 0) {
-      setFilterErrors(invalid);
+    if (Object.keys(nextErrors).length > 0) {
+      setFilterErrors(nextErrors);
       return;
     }
 
@@ -490,11 +627,12 @@ export default function TaxTracingPage() {
     setCompany(resolvedCompany);
     setDest(resolvedDest);
     setDetail(null);
-    setFilterErrors([]);
+    setFilterErrors({});
     setFilterOpen(false);
   }
 
-  const columns: Column<TaxSummary>[] = [
+  // Kolom Tabel 1: Rincian Per Perusahaan (sesuai Figma)
+  const companyBreakdownColumns: Column<CompanyBreakdownRow>[] = [
     {
       label: isEn ? "Company" : "Perusahaan",
       cell: (row) => (
@@ -505,28 +643,61 @@ export default function TaxTracingPage() {
       ),
     },
     { label: "Job", cell: (row) => number(row.job_count), numeric: true },
-    { label: isEn ? "Tax Base (Sub Total)" : "DPP (Dasar Pajak)", cell: (row) => money(row.total_sub_total), numeric: true },
-    { label: isEn ? "VAT (11%)" : "PPN (VAT 11%)", cell: (row) => money(row.total_vat_11), numeric: true },
-    { label: isEn ? "WHT PPh 23 (2%)" : "PPh 23 (2%)", cell: (row) => money(row.total_pph_23), numeric: true },
-    { label: isEn ? "Others" : "Lain-lain", cell: (row) => money(row.total_others_only), numeric: true },
-    { label: "DIP IATA", cell: (row) => money(row.total_dip_iata), numeric: true },
-    { label: isEn ? "Total Cost" : "Total Biaya", cell: (row) => <strong>{money(row.total_cost)}</strong>, numeric: true },
+    { label: "Invoice Nominal", cell: (row) => money(row.invoice_nominal), numeric: true },
+    { label: "Sub Total", cell: (row) => money(row.sub_total), numeric: true },
+    { label: "VAT", cell: (row) => money(row.vat_amount), numeric: true },
+    { label: "PPh 23", cell: (row) => money(row.pph23_amount), numeric: true },
+    { label: "Others", cell: (row) => money(row.others_cost), numeric: true },
+    { label: "DIP IATA", cell: (row) => money(row.dip_iata_cost), numeric: true },
     {
-      label: isEn ? "Issues" : "Kendala",
-      cell: (row) => {
-        const compRecords = (data?.records ?? []).filter((r) => r.company_name === row.company_name);
-        const compIssues = countRecordsIssues(compRecords);
-        return compIssues === 0 ? (
-          <span className="inline-block rounded-md bg-[#d1fae5] px-2.5 py-0.5 text-xs font-semibold text-[#059669]">
-            {isEn ? "0 Issues" : "0 Kendala"}
-          </span>
-        ) : (
-          <span className="inline-block rounded-md bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-            {compIssues} {isEn ? "Issues" : "Kendala"}
-          </span>
-        );
-      },
+      label: "Total Cost",
+      cell: (row) => <strong>{money(row.total_cost)}</strong>,
+      numeric: true,
     },
+    {
+      label: isEn ? "Period Share" : "Porsi periode",
+      cell: (row) => `${number(row.share_pct)}%`,
+      numeric: true,
+    },
+  ];
+
+  // Kolom Tabel 2: Rincian Transaksi Laporan Penjualan Perusahaan (sesuai Figma)
+  const transactionColumns: Column<SalesRecord>[] = [
+    { label: isEn ? "Job Number" : "Nomor Job", cell: (row) => row.job_number },
+    { label: "Company", cell: (row) => row.company_name },
+    { label: "MAWB No.", cell: (row) => row.mawb_no },
+    { label: "CW", cell: (row) => number(row.cw), numeric: true },
+    { label: "DEST", cell: (row) => row.dest },
+    {
+      label: "Invoice Nominal",
+      cell: (row) => money(readAmount(row as unknown as Record<string, unknown>, ["invoice_nominal"])),
+      numeric: true,
+    },
+    { label: "Sub Total", cell: (row) => money(row.sub_total), numeric: true },
+    { label: "VAT (PPN 11%)", cell: (row) => money(row.vat_amount), numeric: true },
+    { label: "Cost PPh 23", cell: (row) => money(row.pph23_amount), numeric: true },
+    { label: "Others", cell: (row) => money(row.others_cost), numeric: true },
+    { label: "DIP IATA", cell: (row) => money(row.dip_iata_cost), numeric: true },
+    { label: "Total Cost", cell: (row) => <strong>{money(row.total_cost)}</strong>, numeric: true },
+  ];
+
+  // Kolom Tabel 3: Agregasi DPP, Pajak, Lain-lain, dan DIP IATA per Perusahaan (sesuai Figma)
+  const aggregationColumns: Column<TaxSummary>[] = [
+    {
+      label: isEn ? "Company" : "Perusahaan",
+      cell: (row) => (
+        <>
+          <p className="text-xs font-semibold text-sky-700">{row.customer_code}</p>
+          <span className="font-medium text-slate-800">{row.company_name}</span>
+        </>
+      ),
+    },
+    { label: "Job", cell: (row) => number(row.job_count), numeric: true },
+    { label: "Sub Total", cell: (row) => money(row.total_sub_total), numeric: true },
+    { label: "VAT (PPN 11%)", cell: (row) => money(row.total_vat_11), numeric: true },
+    { label: "Cost PPh 23", cell: (row) => money(row.total_pph_23), numeric: true },
+    { label: "Others / DIP IATA", cell: (row) => money(row.total_others), numeric: true },
+    { label: "Total Cost", cell: (row) => <strong>{money(row.total_cost)}</strong>, numeric: true },
     {
       label: isEn ? "Details" : "Rincian",
       cell: (row) => (
@@ -543,11 +714,52 @@ export default function TaxTracingPage() {
     },
   ];
 
-  const errorFieldLabel = (key: "period" | "company" | "dest") => {
-    if (key === "period") return isEn ? "Period" : "Periode";
-    if (key === "company") return isEn ? "Company" : "Perusahaan";
-    return isEn ? "City / Destination" : "Kota/Destinasi";
-  };
+  const vat11Total = data ? amount(data.totals.vat_amount) : 0;
+  const vat1_1Total = data
+    ? readAmount(data.totals as unknown as Record<string, unknown>, ["vat_1_1", "vat_1_1_amount"])
+    : 0;
+  const pph23Total = data ? amount(data.totals.pph23_amount) : 0;
+  const othersTaxTotal = data ? amount(data.totals.others_cost) : 0;
+  const totalTaxPaid = vat11Total + vat1_1Total + pph23Total + othersTaxTotal;
+
+  const kpiItems = data
+    ? [
+        {
+          label: isEn ? "Tax Base (DPP)" : "DPP (Dasar Pengenaan Pajak)",
+          value: money(data.totals.sub_total),
+          detail: isEn ? "Tax calculation basis" : "Basis perhitungan pajak",
+        },
+        {
+          label: isEn ? "VAT (11%)" : "PPN (VAT 11%)",
+          value: money(vat11Total),
+          detail: isEn ? "Value-Added Tax" : "Pajak Pertambahan Nilai",
+        },
+        {
+          label: isEn ? "WHT PPh 23 (2%)" : "PPh 23 (2%)",
+          value: money(pph23Total),
+          detail: isEn ? "Withheld by customer" : "Dipungut oleh pelanggan",
+        },
+        {
+          label: "Others Tax",
+          value: money(othersTaxTotal),
+          detail: isEn ? "PPh 22 / PPh 26 / other taxes" : "PPh 22 / PPh 26 / pajak lain",
+        },
+        {
+          label: "DIP IATA",
+          value: money(data.totals.dip_iata_cost),
+          detail: isEn ? "IATA organization fees" : "Biaya organisasi IATA",
+        },
+        {
+          label: "Total Tax Paid",
+          value: money(totalTaxPaid),
+          detail: isEn
+            ? "VAT 11% + VAT 1.1% + WHT + Others Tax"
+            : "PPN 11% + PPN 1,1% + PPh 23 + Others Tax",
+        },
+      ]
+    : [];
+
+  const periodError = getFieldErrorMessage("period");
 
   return (
     <Workspace title="" description="">
@@ -596,9 +808,10 @@ export default function TaxTracingPage() {
                     setDest("ALL");
                     setDetail(null);
                   }}
-                  className="text-xs font-semibold text-sky-700 underline hover:text-sky-900"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-xs transition-all hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 active:scale-[0.98]"
                 >
-                  Reset
+                  <RotateCcw size={13} />
+                  <span>{isEn ? "Reset filter" : "Reset filter"}</span>
                 </button>
               )}
             </div>
@@ -631,59 +844,47 @@ export default function TaxTracingPage() {
 
           {!loadError && data && (
             <>
-              <Kpis
-                items={[
-                  {
-                    label: isEn ? "1. Total Companies" : "1. Total Perusahaan",
-                    value: number(data.companies.length),
-                    detail: isEn ? "Customers in period" : "Pelanggan dalam periode",
-                  },
-                  {
-                    label: isEn ? "2. Tax Base (DPP)" : "2. DPP (Dasar Pengenaan Pajak)",
-                    value: money(data.totals.sub_total),
-                    detail: isEn ? "Tax calculation basis" : "Basis perhitungan pajak",
-                  },
-                  {
-                    label: isEn ? "3. VAT (11%)" : "3. PPN (VAT 11%)",
-                    value: money(data.totals.vat_amount),
-                    detail: isEn ? "Value-Added Tax" : "Pajak Pertambahan Nilai",
-                  },
-                  {
-                    label: isEn ? "4. WHT PPh 23 (2%)" : "4. PPh 23 (2%)",
-                    value: money(data.totals.pph23_amount),
-                    detail: isEn ? "Withheld by customer" : "Dipungut oleh pelanggan",
-                  },
-                  {
-                    label: isEn ? "5. Others" : "5. Lain-lain",
-                    value: money(data.totals.others_cost),
-                    detail: isEn ? "PPh 22 / PPh 26 / other costs" : "PPh 22 / PPh 26 / biaya lain",
-                  },
-                  {
-                    label: "6. DIP IATA",
-                    value: money(data.totals.dip_iata_cost),
-                    detail: isEn ? "IATA organization fees" : "Biaya organisasi IATA",
-                  },
-                  {
-                    label: isEn ? "7. Total Monthly Cost" : "7. Total Biaya Bulanan",
-                    value: money(data.totals.total_cost),
-                    detail: isEn ? "Accumulation of all costs" : "Akumulasi seluruh biaya",
-                  },
-                  {
-                    label: isEn ? "8. Total Issues" : "8. Total Kendala",
-                    value: `${number(allIssues)} ${isEn ? "Issues" : "Kendala"}`,
-                    detail:
-                      allIssues > 0
-                        ? isEn
-                          ? "Transactions require review"
-                          : "Transaksi perlu diperiksa"
-                        : isEn
-                        ? "All transactions valid"
-                        : "Seluruh transaksi sesuai",
-                    alert: allIssues > 0,
-                  },
-                ]}
-              />
+              {/* 6 Tile KPI (3 kolom x 2 baris) */}
+              <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                {kpiItems.map((item) => (
+                  <div
+                    key={item.label}
+                    className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)]"
+                  >
+                    <p className="text-xs font-medium text-slate-500">{item.label}</p>
+                    <p className="mt-2 text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+                      {item.value}
+                    </p>
+                    <p className="mt-1.5 text-[11px] text-slate-400">{item.detail}</p>
+                  </div>
+                ))}
+              </div>
 
+              {/* Tabel 1: Rincian Per Perusahaan */}
+              <Card title={isEn ? "Breakdown per Company" : "Rincian Per Perusahaan"}>
+                <DataTable
+                  rows={companyBreakdownRows}
+                  columns={companyBreakdownColumns}
+                  rowKey={(row) => row.customer_code}
+                />
+              </Card>
+
+              {/* Tabel 2: Rincian Transaksi Laporan Penjualan Perusahaan */}
+              <Card
+                title={
+                  isEn
+                    ? "Company Sales Report Transaction Details"
+                    : "Rincian Transaksi Laporan Penjualan Perusahaan"
+                }
+              >
+                <DataTable
+                  rows={data.records}
+                  columns={transactionColumns}
+                  rowKey={(row, index) => row.record_id ?? `${row.job_number}-${index}`}
+                />
+              </Card>
+
+              {/* Tabel 3: Agregasi DPP, Pajak, Lain-lain, dan DIP IATA per Perusahaan */}
               <Card
                 title={
                   isEn
@@ -691,7 +892,11 @@ export default function TaxTracingPage() {
                     : "Agregasi DPP, Pajak, Lain-lain, dan DIP IATA per Perusahaan"
                 }
               >
-                <DataTable rows={data.companies} columns={columns} rowKey={(row) => row.customer_code} />
+                <DataTable
+                  rows={data.companies}
+                  columns={aggregationColumns}
+                  rowKey={(row) => row.customer_code}
+                />
               </Card>
             </>
           )}
@@ -738,7 +943,7 @@ export default function TaxTracingPage() {
                 <label
                   htmlFor="modal-filter-period"
                   className={`mb-1.5 block text-xs font-semibold ${
-                    filterErrors.includes("period") ? "text-red-600" : "text-slate-700"
+                    periodError ? "text-red-600" : "text-slate-700"
                   }`}
                 >
                   {isEn ? "Period" : "Periode"}
@@ -746,15 +951,16 @@ export default function TaxTracingPage() {
                 <select
                   id="modal-filter-period"
                   name="period"
+                  aria-invalid={Boolean(periodError)}
                   value={draftPeriod}
                   onChange={(event) => {
                     setDraftPeriod(event.target.value);
                     setDraftCompany("");
                     setDraftDest("");
-                    setFilterErrors((prev) => prev.filter((item) => item !== "period"));
+                    clearFieldError("period");
                   }}
                   className={`${fieldClass} h-[42px] ${
-                    filterErrors.includes("period") ? "border-red-300 focus:outline-red-500" : ""
+                    periodError ? "border-red-400 bg-red-50/30 focus:outline-red-500" : ""
                   }`}
                 >
                   <option value="">{isEn ? "Select period" : "Pilih periode"}</option>
@@ -764,6 +970,11 @@ export default function TaxTracingPage() {
                     </option>
                   ))}
                 </select>
+                {periodError && (
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-red-600">
+                    {periodError}
+                  </p>
+                )}
               </div>
 
               <ModalSearchField
@@ -771,12 +982,12 @@ export default function TaxTracingPage() {
                 value={draftCompany}
                 allLabel={allCompaniesLabel}
                 options={companyOptions}
-                hasError={filterErrors.includes("company")}
+                errorMessage={getFieldErrorMessage("company")}
                 onChange={(next) => {
                   setDraftCompany(next);
                   setDraftDest("");
                 }}
-                onClearError={() => setFilterErrors((prev) => prev.filter((item) => item !== "company"))}
+                onClearError={() => clearFieldError("company")}
               />
 
               <ModalSearchField
@@ -784,25 +995,10 @@ export default function TaxTracingPage() {
                 value={draftDest}
                 allLabel={allDestsLabel}
                 options={destOptions}
-                hasError={filterErrors.includes("dest")}
+                errorMessage={getFieldErrorMessage("dest")}
                 onChange={setDraftDest}
-                onClearError={() => setFilterErrors((prev) => prev.filter((item) => item !== "dest"))}
+                onClearError={() => clearFieldError("dest")}
               />
-
-              {filterErrors.length > 0 && (
-                <div role="alert" className="rounded-xl bg-sky-50/90 px-4 py-3 text-xs text-red-600">
-                  <p className="font-semibold">
-                    {isEn
-                      ? "Error Please complete the following fields:"
-                      : "Error Mohon lengkapi kolom berikut:"}
-                  </p>
-                  <ul className="mt-1.5 list-disc space-y-1 pl-4">
-                    {filterErrors.map((key) => (
-                      <li key={key}>{errorFieldLabel(key)}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
             </div>
 
             <div className="mt-6 flex items-center justify-end gap-2.5">
@@ -828,9 +1024,15 @@ export default function TaxTracingPage() {
           }`}
           onClose={() => setDetail(null)}
         >
-          <SalesTable records={data.records.filter((row) => row.company_name === detail)} />
+          <DataTable
+            rows={data.records.filter((row) => row.company_name === detail)}
+            columns={transactionColumns}
+            rowKey={(row, index) => row.record_id ?? `${row.job_number}-${index}`}
+          />
         </Modal>
       )}
     </Workspace>
   );
 }
+
+

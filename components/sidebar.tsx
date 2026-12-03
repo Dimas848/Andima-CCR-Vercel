@@ -31,7 +31,6 @@ type NotificationItem = {
 const MENU_ITEMS: { href: string; id: string; en: string }[] = [
   { href: "/dashboard", id: "Beranda", en: "Dashboard" },
   { href: "/data-upload", id: "Unggah Data", en: "Data Upload" },
-  { href: "/customer-cost", id: "Biaya Pelanggan", en: "Customer Cost" },
   { href: "/tax-tracing", id: "Rekapitulasi Pajak", en: "Tax Component Tracing" },
   { href: "/evidence", id: "Bukti Dokumen", en: "Evidence" },
   { href: "/monthly-closing", id: "Validasi", en: "Validation" },
@@ -76,7 +75,6 @@ export default function Sidebar({
   const isC2Route = [
     "/dashboard",
     "/data-upload",
-    "/customer-cost",
     "/tax-tracing",
     "/cost-exception",
     "/priority-exception",
