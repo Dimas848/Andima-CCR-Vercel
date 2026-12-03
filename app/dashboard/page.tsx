@@ -181,7 +181,7 @@ export default function DashboardPage() {
       detail: isEn ? "Tax calculation basis" : "Basis perhitungan pajak",
     },
     {
-      label: isEn ? "VAT (11%)" : "PPN (VAT 11%)",
+      label: isEn ? "VAT (11%)" : "PPN (11%)",
       value: money(vat11),
       detail: isEn ? "Value-Added Tax" : "Pajak Pertambahan Nilai",
     },
@@ -191,9 +191,9 @@ export default function DashboardPage() {
       detail: isEn ? "Withheld by customer" : "Dipungut oleh pelanggan",
     },
     {
-      label: "Others Tax",
+      label: isEn ? "Others Tax" : "Pajak Lainnya",
       value: money(othersTax),
-      detail: isEn ? "PPh 22 / PPh 26 / other taxes" : "PPh 22 / PPh 26 / pajak lain",
+      detail: isEn ? "PPh 22 / PPh 26 / other taxes" : "PPh 22 / PPh 26 / pajak lainnya",
     },
     {
       label: "DIP IATA",
@@ -201,11 +201,11 @@ export default function DashboardPage() {
       detail: isEn ? "IATA organization fees" : "Biaya organisasi IATA",
     },
     {
-      label: "Total Tax Paid",
+      label: isEn ? "Total Tax Paid" : "Total Pajak Dibayar",
       value: money(totalTaxPaid),
       detail: isEn
         ? "VAT 11% + VAT 1.1% + WHT + Others Tax"
-        : "PPN 11% + PPN 1,1% + PPh 23 + Others Tax",
+        : "PPN 11% + PPN 1,1% + PPh 23 + Pajak Lainnya",
     },
   ];
 
@@ -348,7 +348,7 @@ export default function DashboardPage() {
                       return (
                         <Link
                           key={row.customer_code}
-                          href={query("/customer-cost", { period: filter.period, company: row.company_name })}
+                          href={query("/tax-tracing", { period: filter.period, company: row.company_name })}
                           className="group block rounded p-1.5 transition-colors hover:bg-sky-50"
                         >
                           <div className="mb-1.5 flex items-center justify-between gap-3 text-xs">
@@ -384,4 +384,3 @@ export default function DashboardPage() {
     </Workspace>
   );
 }
-

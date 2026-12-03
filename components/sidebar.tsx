@@ -33,11 +33,11 @@ const MENU_ITEMS: { href: string; id: string; en: string }[] = [
   { href: "/data-upload", id: "Unggah Data", en: "Data Upload" },
   { href: "/tax-tracing", id: "Rekapitulasi Pajak", en: "Tax Component Tracing" },
   { href: "/evidence", id: "Bukti Dokumen", en: "Evidence" },
-  { href: "/monthly-closing", id: "Validasi", en: "Validation" },
+  { href: "/validation", id: "Validasi", en: "Validation" },
   { href: "/export-report", id: "Laporan", en: "Report" },
 ];
 
-function HrmsLink({ label, href }: { label: string; href: string }) {
+function SidebarNavLink({ label, href }: { label: string; href: string }) {
   const pathname = usePathname();
   const isActive = pathname === href || pathname.startsWith(`${href}/`);
   return (
@@ -72,16 +72,9 @@ export default function Sidebar({
   const [readIds, setReadIds] = useState<string[]>([]);
   const notifRef = useRef<HTMLDivElement>(null);
 
-  const isC2Route = [
-    "/dashboard",
-    "/data-upload",
-    "/tax-tracing",
-    "/cost-exception",
-    "/priority-exception",
-    "/evidence",
-    "/monthly-closing",
-    "/export-report",
-  ].some((route) => pathname === route || pathname.startsWith(`${route}/`));
+  const isC2Route = MENU_ITEMS.some(
+    (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
+  );
 
   const [isCcrOpen, setIsCcrOpen] = useState(true);
   const [isInternalSigningOut, setIsInternalSigningOut] = useState(false);
@@ -224,7 +217,7 @@ export default function Sidebar({
               } else {
                 items.push({
                   id: `open-${latestPeriod}`,
-                  href: `/monthly-closing?period=${encodeURIComponent(latestPeriod)}`,
+                  href: `/validation?period=${encodeURIComponent(latestPeriod)}`,
                   type: "open",
                   titleId: `Periode ${periodId} menunggu validasi`,
                   titleEn: `${periodEn} pending validation`,
@@ -528,7 +521,7 @@ export default function Sidebar({
             {isCcrOpen && (
               <div className="ml-5 mt-2 space-y-1 border-l border-[#d9e2fc]/20 pl-3">
                 {MENU_ITEMS.map((item) => (
-                  <HrmsLink key={item.href} label={item[lang]} href={item.href} />
+                  <SidebarNavLink key={item.href} label={item[lang]} href={item.href} />
                 ))}
               </div>
             )}

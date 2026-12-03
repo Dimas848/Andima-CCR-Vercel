@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import {
@@ -8,13 +8,11 @@ import {
   Filters,
   LoadState,
   Card,
-  Kpis,
   HistoryTable,
   DataTable,
   Modal,
   Notice,
   Status,
-  countRecordsIssues,
   buttonClass,
   secondaryClass,
   fieldClass,
@@ -29,7 +27,6 @@ import {
   usePeriod,
   type Audit,
   type ValidationData,
-  type CustomerData,
   type UserInfo,
 } from "@/lib/c2-client";
 import { formatPeriodLabel, formatTimestamp, useLang } from "@/lib/c2-i18n";
@@ -74,8 +71,9 @@ function ValidationContentSkeleton() {
         <div className="mt-4 h-10 w-36 rounded-lg bg-slate-200" />
       </div>
 
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 8 }).map((_, i) => (
+      {/* 6 Tile KPI (3 kolom x 2 baris) */}
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, i) => (
           <div
             key={i}
             className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)]"
@@ -137,9 +135,6 @@ export default function ValidationPage() {
   const result = useApi<ValidationData>(
     filter.period ? query("/api/v1/cost-validation/summary", { period: filter.period }) : null
   );
-  const details = useApi<CustomerData>(
-    filter.period ? query("/api/v1/cost-analytics/customers", { period: filter.period, company: "ALL" }) : null
-  );
   const audit = useApi<Audit[]>(
     filter.period ? query("/api/v1/cost-validation/audit-logs", { period: filter.period }) : null
   );
@@ -163,7 +158,7 @@ export default function ValidationPage() {
 
   useEffect(() => {
     if (!successPeriod) return;
-    const timer = window.setTimeout(() => setSuccessPeriod(null), 2000);
+    const timer = window.setTimeout(() => setSuccessPeriod(null), 3000);
     return () => window.clearTimeout(timer);
   }, [successPeriod]);
 
@@ -171,10 +166,50 @@ export default function ValidationPage() {
     key: "sum_sub_total" | "sum_vat" | "sum_pph23" | "sum_others" | "sum_dip_iata" | "sum_total_cost"
   ) => data?.companies.reduce((total, row) => total + amount(row[key]), 0) ?? 0;
 
-  const issueCount = useMemo(
-    () => countRecordsIssues(details.data?.records ?? []),
-    [details.data?.records]
-  );
+  const vat11 = sum("sum_vat");
+  const vat1_1 = (data?.companies ?? []).reduce((total, row) => {
+    const raw = (row as unknown as Record<string, unknown>).sum_vat_1_1;
+    const val = typeof raw === "number" || typeof raw === "string" ? Number(raw) : 0;
+    return total + (Number.isFinite(val) ? val : 0);
+  }, 0);
+  const pph23 = sum("sum_pph23");
+  const othersTax = sum("sum_others");
+  const totalTaxPaid = vat11 + vat1_1 + pph23 + othersTax;
+
+  const kpiItems = [
+    {
+      label: isEn ? "Tax Base (DPP)" : "DPP (Dasar Pengenaan Pajak)",
+      value: money(sum("sum_sub_total")),
+      detail: isEn ? "Tax calculation basis" : "Basis perhitungan pajak",
+    },
+    {
+      label: isEn ? "VAT (11%)" : "PPN (11%)",
+      value: money(vat11),
+      detail: isEn ? "Value-Added Tax" : "Pajak Pertambahan Nilai",
+    },
+    {
+      label: isEn ? "WHT PPh 23 (2%)" : "PPh 23 (2%)",
+      value: money(pph23),
+      detail: isEn ? "Withheld by customer" : "Dipungut oleh pelanggan",
+    },
+    {
+      label: isEn ? "Others Tax" : "Pajak Lainnya",
+      value: money(othersTax),
+      detail: isEn ? "PPh 22 / PPh 26 / other taxes" : "PPh 22 / PPh 26 / pajak lainnya",
+    },
+    {
+      label: "DIP IATA",
+      value: money(sum("sum_dip_iata")),
+      detail: isEn ? "IATA organization fees" : "Biaya organisasi IATA",
+    },
+    {
+      label: isEn ? "Total Tax Paid" : "Total Pajak Dibayar",
+      value: money(totalTaxPaid),
+      detail: isEn
+        ? "VAT 11% + VAT 1.1% + WHT + Others Tax"
+        : "PPN 11% + PPN 1,1% + PPh 23 + Pajak Lainnya",
+    },
+  ];
 
   const totalDocs = data?.history.length ?? 0;
   const totalJobs =
@@ -264,7 +299,6 @@ export default function ValidationPage() {
         refresh={() => {
           filter.reload();
           result.reload();
-          details.reload();
           audit.reload();
           user.reload();
         }}
@@ -376,63 +410,21 @@ export default function ValidationPage() {
                 )}
               </Card>
 
-              <Kpis
-                items={[
-                  {
-                    label: isEn ? "1. Total Companies" : "1. Total Perusahaan",
-                    value: number(data.companies.length),
-                    detail: isEn ? "Customers in period" : "Pelanggan dalam periode",
-                  },
-                  {
-                    label: isEn ? "2. Tax Base (DPP)" : "2. DPP (Dasar Pengenaan Pajak)",
-                    value: money(sum("sum_sub_total")),
-                    detail: isEn ? "Tax calculation basis" : "Basis perhitungan pajak",
-                  },
-                  {
-                    label: isEn ? "3. VAT (11%)" : "3. PPN (VAT 11%)",
-                    value: money(sum("sum_vat")),
-                    detail: isEn ? "Value-Added Tax" : "Pajak Pertambahan Nilai",
-                  },
-                  {
-                    label: isEn ? "4. WHT PPh 23 (2%)" : "4. PPh 23 (2%)",
-                    value: money(sum("sum_pph23")),
-                    detail: isEn ? "Withheld by customer" : "Dipungut oleh pelanggan",
-                  },
-                  {
-                    label: isEn ? "5. Others" : "5. Lain-lain",
-                    value: money(sum("sum_others")),
-                    detail: isEn ? "PPh 22 / PPh 26 / other costs" : "PPh 22 / PPh 26 / biaya lain",
-                  },
-                  {
-                    label: "6. DIP IATA",
-                    value: money(sum("sum_dip_iata")),
-                    detail: isEn ? "IATA organization fees" : "Biaya organisasi IATA",
-                  },
-                  {
-                    label: isEn ? "7. Total Monthly Cost" : "7. Total Biaya Bulanan",
-                    value: money(sum("sum_total_cost")),
-                    detail: isEn ? "Accumulation of all costs" : "Akumulasi seluruh biaya",
-                  },
-                  {
-                    label: isEn ? "8. Total Issues" : "8. Total Kendala",
-                    value: details.loading
-                      ? "..."
-                      : `${number(issueCount)} ${isEn ? "Issues" : "Kendala"}`,
-                    detail: details.loading
-                      ? isEn
-                        ? "Checking transactions..."
-                        : "Memeriksa transaksi..."
-                      : issueCount > 0
-                      ? isEn
-                        ? "Discrepancy notes detected"
-                        : "Terdapat catatan ketidaksesuaian"
-                      : isEn
-                      ? "All transactions valid"
-                      : "Seluruh transaksi sesuai",
-                    alert: !details.loading && issueCount > 0,
-                  },
-                ]}
-              />
+              {/* 6 Tile KPI (3 kolom x 2 baris) */}
+              <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                {kpiItems.map((item) => (
+                  <div
+                    key={item.label}
+                    className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)]"
+                  >
+                    <p className="text-xs font-medium text-slate-500">{item.label}</p>
+                    <p className="mt-2 text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+                      {item.value}
+                    </p>
+                    <p className="mt-1.5 text-[11px] text-slate-400">{item.detail}</p>
+                  </div>
+                ))}
+              </div>
 
               <Card
                 title={
@@ -466,7 +458,15 @@ export default function ValidationPage() {
                         label: isEn ? "Role" : "Jabatan",
                         cell: (row) => row.actor_role || (isEn ? "Not recorded" : "Belum tercatat"),
                       },
-                      { label: isEn ? "Action" : "Tindakan", cell: (row) => row.action_type },
+                      {
+                        label: isEn ? "Action" : "Tindakan",
+                        cell: (row) =>
+                          row.action_type === "VALIDATE_PERIOD"
+                            ? isEn
+                              ? "Validate Period"
+                              : "Validasi Periode"
+                            : row.action_type,
+                      },
                       { label: isEn ? "Total Cost" : "Total Biaya", cell: (row) => money(row.total_cost_amount), numeric: true },
                       { label: isEn ? "Notes" : "Catatan", cell: (row) => row.validation_notes || "—" },
                     ]}
@@ -488,10 +488,10 @@ export default function ValidationPage() {
             {isEn
               ? `Once validated, cost details, document evidence, and the status of this period cannot be modified. Total reviewed cost: ${money(
                   sum("sum_total_cost")
-                )} (${issueCount} issues detected).`
+                )} (Total Tax Paid: ${money(totalTaxPaid)}).`
               : `Setelah disahkan, rincian biaya, bukti dokumen, dan status periode ini tidak dapat diubah. Total biaya yang diperiksa: ${money(
                   sum("sum_total_cost")
-                )} (${issueCount} kendala terdeteksi).`}
+                )} (Total Pajak Dibayar: ${money(totalTaxPaid)}).`}
           </Notice>
           <label htmlFor="validation-notes" className="block text-sm font-medium">
             {isEn ? "Validation notes" : "Catatan pengesahan"}
