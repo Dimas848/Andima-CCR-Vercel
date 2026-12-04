@@ -329,7 +329,11 @@ export default function Sidebar({
           <div className="flex items-center gap-2.5 text-sm">
             <span className="font-bold tracking-tight text-slate-900">ANDIMA CCR</span>
             <span className="text-slate-300">|</span>
-            <span className="font-medium text-slate-600">{currentPageTitle}</span>
+            <span className="flex items-center gap-1.5 font-medium text-slate-600">
+              <span className="text-slate-500">CCR</span>
+              <span className="text-slate-400">/</span>
+              <span className="text-slate-700">{currentPageTitle}</span>
+            </span>
           </div>
         </div>
 

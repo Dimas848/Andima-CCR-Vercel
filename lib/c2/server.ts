@@ -2,8 +2,10 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { createClient as createSupabaseClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { createClient as createSessionClient } from "@/utils/supabase/server";
+import { prisma } from "@/lib/prisma";
 import { canDeleteEvidence, canValidate, isFatRole } from "@/lib/c2/roles";
 import { parseCompanySalesReport } from "@/lib/c2/parser";
 import { buildCostWorkbook, buildCostCsv } from "@/lib/c2/report";
@@ -15,34 +17,75 @@ const EN_MONTHS = ["January", "February", "March", "April", "May", "June", "July
 
 type Row = Record<string, unknown>;
 type Session = { db: SupabaseClient; user: User; role: string };
-type DbError = { message: string; code?: string };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-function check(error: DbError | null) {
-  if (!error) return;
-  if (/sudah|dikunci|terkunci|duplikat|duplicate|diproses/i.test(error.message)) throw new ApiError(409, error.message);
-  if (/berwenang|hanya manager|permission denied/i.test(error.message)) throw new ApiError(403, error.message);
-  if (/tidak ditemukan|telah dihapus/i.test(error.message)) throw new ApiError(404, error.message);
-  throw new ApiError(503, `Operasi database gagal: ${error.message}`);
+function serialize(value: unknown): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "bigint") return Number(value);
+  if (value instanceof Date) return value.toISOString();
+  if (Prisma.Decimal.isDecimal(value)) return value.toNumber();
+  if (Array.isArray(value)) return value.map(serialize);
+  if (typeof value === "object") {
+    const out: Row = {};
+    for (const [k, v] of Object.entries(value as Row)) {
+      out[k] = serialize(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+function serializeRows(rows: unknown[]): Row[] {
+  return rows.map((row) => serialize(row) as Row);
+}
+
+function extractDbMessage(error: unknown): string {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    const metaMsg = typeof error.meta?.message === "string" ? error.meta.message : "";
+    return metaMsg || error.message;
+  }
+  if (error instanceof Error) return error.message;
+  return "Unknown database error";
+}
+
+function toApiError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error;
+  const msg = extractDbMessage(error);
+  const isUnique = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+  if (isUnique || /sudah|dikunci|terkunci|duplikat|duplicate|diproses/i.test(msg)) {
+    return new ApiError(409, msg);
+  }
+  if (/berwenang|hanya manager|permission denied/i.test(msg)) {
+    return new ApiError(403, msg);
+  }
+  if (/tidak ditemukan|telah dihapus/i.test(msg)) {
+    return new ApiError(404, msg);
+  }
+  if (/belum terdaftar|nominal kosong|tidak sesuai/i.test(msg)) {
+    return new ApiError(422, msg);
+  }
+  if (error instanceof Prisma.PrismaClientKnownRequestError || error instanceof Prisma.PrismaClientUnknownRequestError) {
+    return new ApiError(503, `Operasi database gagal: ${msg}`);
+  }
+  return new ApiError(500, "Permintaan gagal diproses. Periksa konfigurasi dan log server.");
 }
 
 export function api(handler: (request: Request) => Promise<Response>) {
   return async (request: Request) => {
     try { return await handler(request); }
     catch (error) {
-      const status = error instanceof ApiError ? error.status : 500;
-      const message = error instanceof ApiError ? error.message : "Permintaan gagal diproses. Periksa konfigurasi dan log server.";
+      const mapped = toApiError(error);
       if (!(error instanceof ApiError)) console.error("C2 API:", error instanceof Error ? error.message : "Unknown error");
-      return NextResponse.json({ success: false, message }, { status, headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json({ success: false, message: mapped.message }, { status: mapped.status, headers: { "Cache-Control": "no-store" } });
     }
   };
 }
 
 function ok(data: unknown, status = 200) {
-  return NextResponse.json({ success: true, data }, { status, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ success: true, data: serialize(data) }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 async function authorize(request: Request, permission: "read" | "validate" | "delete" = "read"): Promise<Session> {
@@ -76,22 +119,51 @@ async function authorize(request: Request, permission: "read" | "validate" | "de
   return { db, user: data.user, role };
 }
 
-// Service client untuk mem-bypass RLS Supabase secara aman di server
-function service(session: Session) {
+function storageClient(session: Session): SupabaseClient {
   if (!session.user.id || !isFatRole(session.role)) throw new ApiError(403, "Akses ditolak.");
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!key || !url) throw new ApiError(503, "SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi di server. Operasi penyimpanan belum tersedia.");
+  if (!key || !url) throw new ApiError(503, "SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi di server. Operasi Storage belum tersedia.");
   return createSupabaseClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
 }
 
-// Helper untuk memilih client: utamakan service role key di server agar tidak dicegat RLS
-function getDb(session: Session): SupabaseClient {
-  if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    try { return service(session); }
-    catch { /* fallback ke session.db jika gagal */ }
+function actorNameOf(session: Session, fallback = "Pengguna"): string {
+  const fullName = session.user.user_metadata?.full_name;
+  if (typeof fullName === "string" && fullName.trim()) return fullName.trim();
+  return session.user.email || fallback;
+}
+
+function normalizeCompanyName(name: string): string {
+  return name.trim().replace(/\./g, " ").replace(/\s+/g, " ").toLowerCase();
+}
+
+async function validateCompaniesAgainstA1(rows: Array<{ company_name?: unknown }>): Promise<void> {
+  const a1Rows = await prisma.$queryRaw<{ company_name: string }[]>`
+    SELECT company_name
+    FROM public.a1_customers
+    WHERE deleted_at IS NULL
+      AND nullif(btrim(company_code), '') IS NOT NULL
+      AND nullif(btrim(company_name), '') IS NOT NULL
+  `;
+  const allowed = new Set(a1Rows.map((r) => normalizeCompanyName(r.company_name)));
+  const missingMap = new Map<string, string>();
+  for (const row of rows) {
+    const raw = typeof row.company_name === "string" ? row.company_name.trim() : "";
+    if (!raw) continue;
+    const norm = normalizeCompanyName(raw);
+    if (!allowed.has(norm) && !missingMap.has(norm)) {
+      missingMap.set(norm, raw);
+    }
   }
-  return session.db;
+  if (missingMap.size > 0) {
+    const list = [...missingMap.values()];
+    const preview = list.slice(0, 5).join(", ");
+    const suffix = list.length > 5 ? ` (+${list.length - 5} lainnya)` : "";
+    throw new ApiError(
+      422,
+      `Perusahaan berikut belum terdaftar di master customer (A1): ${preview}${suffix}. Hubungi tim terkait untuk mendaftarkannya terlebih dahulu.`
+    );
+  }
 }
 
 function textParam(value: unknown, name: string, max = 255, allowMultiline = false) {
@@ -118,7 +190,6 @@ function periodValue(value: unknown): string {
   return period;
 }
 
-// Helper cerdas pembersih filter parameter
 function isAll(val?: string | null): boolean {
   if (!val) return true;
   const s = val.trim().toLowerCase();
@@ -167,38 +238,40 @@ function uuid(value: unknown) {
   return id;
 }
 
-async function allRows(query: (start: number, end: number) => PromiseLike<{ data: Row[] | null; error: DbError | null }>) {
-  const rows: Row[] = [];
-  for (let start = 0; ; start += 1000) {
-    const result = await query(start, start + 999);
-    check(result.error);
-    rows.push(...(result.data || []));
-    if (!result.data || result.data.length < 1000) return rows;
-    if (rows.length >= 100000) throw new ApiError(413, "Hasil lebih dari 100.000 baris. Persempit filter.");
-  }
+function isCustomerCode(company: string) {
+  return /^(CUST|CMP|SEED-CUST|UPLOAD)-/i.test(company);
 }
 
-function companyField(company: string) { return /^CUST-\d+$/i.test(company) ? "customer_code" : "company_name"; }
+function companySqlFilter(company: string): Prisma.Sql {
+  if (company === "ALL") return Prisma.empty;
+  return isCustomerCode(company)
+    ? Prisma.sql`AND customer_code = ${company}`
+    : Prisma.sql`AND company_name = ${company}`;
+}
 
-async function companies(db: SupabaseClient, period: string, company = "ALL") {
+async function companies(period: string, company = "ALL"): Promise<Row[]> {
   const comp = cleanCompanyParam(company);
-  const primary = await allRows((start, end) => {
-    let query = db.from("vw_c2_company_monthly_summary_v2").select("*").eq("periode", period).order("customer_code").range(start, end);
-    if (comp !== "ALL") query = query.eq(companyField(comp), comp);
-    return query;
-  });
+  const compFilter = companySqlFilter(comp);
+
+  const primary = serializeRows(
+    await prisma.$queryRaw<Row[]>`
+      SELECT * FROM public.vw_c2_company_monthly_summary_v2
+      WHERE periode = ${period} ${compFilter}
+      ORDER BY customer_code ASC
+    `
+  );
   if (primary.length > 0) return primary;
 
-  // Fallback 1: View v1 bila v2 kosong
-  const fallback = await allRows((start, end) => {
-    let query = db.from("vw_c2_company_monthly_summary").select("*").eq("periode", period).order("customer_code").range(start, end);
-    if (comp !== "ALL") query = query.eq(companyField(comp), comp);
-    return query;
-  });
+  const fallback = serializeRows(
+    await prisma.$queryRaw<Row[]>`
+      SELECT * FROM public.vw_c2_company_monthly_summary
+      WHERE periode = ${period} ${compFilter}
+      ORDER BY customer_code ASC
+    `
+  );
   if (fallback.length > 0) return fallback;
 
-  // Fallback 2: Hitung langsung dari c2_monthly_cost_records jika view di Supabase belum dibuat
-  const recs = await records(db, period, comp, "ALL");
+  const recs = await records(period, comp, "ALL");
   if (!recs.length) return [];
   const map = new Map<string, Row>();
   for (const r of recs) {
@@ -235,52 +308,63 @@ async function companies(db: SupabaseClient, period: string, company = "ALL") {
     item.sum_total_cost = Number(item.sum_total_cost) + Number(r.total_cost || 0);
     item.sum_profit = Number(item.sum_profit) + Number(r.profit_amount || 0);
   }
-  const totalCost = [...map.values()].reduce((sum, c) => sum + Number(c.sum_total_cost), 0);
+  const totalCost = [...map.values()].reduce((acc, c) => acc + Number(c.sum_total_cost), 0);
   for (const item of map.values()) {
     item.company_share_pct = totalCost > 0 ? Number(((Number(item.sum_total_cost) / totalCost) * 100).toFixed(2)) : 0;
   }
   return [...map.values()];
 }
 
-async function records(db: SupabaseClient, period: string, company = "ALL", dest = "ALL", uploadId?: string) {
+async function records(period: string, company = "ALL", dest = "ALL", uploadId?: string): Promise<Row[]> {
   const comp = cleanCompanyParam(company);
   const d = cleanDestParam(dest);
-  return allRows((start, end) => {
-    let query = db.from("c2_monthly_cost_records").select("*").eq("periode", period).order("record_id").range(start, end);
-    if (comp !== "ALL") query = query.eq(companyField(comp), comp);
-    if (d !== "ALL") query = query.eq("dest", d);
-    if (uploadId) query = query.eq("upload_id", uploadId);
-    return query;
+
+  const where: Prisma.c2_monthly_cost_recordsWhereInput = { periode: period };
+  if (comp !== "ALL") {
+    if (isCustomerCode(comp)) where.customer_code = comp;
+    else where.company_name = comp;
+  }
+  if (d !== "ALL") where.dest = d;
+  if (uploadId) where.upload_id = uploadId;
+
+  const rows = await prisma.c2_monthly_cost_records.findMany({
+    where,
+    orderBy: { record_id: "asc" },
   });
+  return serializeRows(rows);
 }
 
-async function validation(db: SupabaseClient, period: string): Promise<Row | null> {
-  const result = await db.from("c2_period_validations").select("*").eq("periode", period).maybeSingle();
-  check(result.error);
-  return result.data;
-}
-
-async function unlocked(db: SupabaseClient, period: string) {
-  if ((await validation(db, period))?.is_validated === true) throw new ApiError(409, "Periode sudah divalidasi dan tidak dapat dimutasi.");
-}
-
-async function history(db: SupabaseClient, period?: string) {
-  const primary = await allRows((start, end) => {
-    let query = db.from("vw_c2_evidence_history_v2").select("*").order("uploaded_at", { ascending: false }).order("upload_id").range(start, end);
-    if (period) query = query.eq("period_month", period);
-    return query;
+async function validation(period: string): Promise<Row | null> {
+  const row = await prisma.c2_period_validations.findUnique({
+    where: { periode: period },
   });
+  return row ? (serialize(row) as Row) : null;
+}
+
+async function unlocked(period: string) {
+  if ((await validation(period))?.is_validated === true) {
+    throw new ApiError(409, "Periode sudah divalidasi dan tidak dapat dimutasi.");
+  }
+}
+
+async function history(period?: string): Promise<Row[]> {
+  const periodFilter = period ? Prisma.sql`WHERE period_month = ${period}` : Prisma.empty;
+  const primary = serializeRows(
+    await prisma.$queryRaw<Row[]>`
+      SELECT * FROM public.vw_c2_evidence_history_v2
+      ${periodFilter}
+      ORDER BY uploaded_at DESC, upload_id ASC
+    `
+  );
   if (primary.length > 0) return primary;
 
-  // Fallback ke tabel asli c2_upload_history_logs
-  return allRows((start, end) => {
-    let query = db.from("c2_upload_history_logs").select("*").order("uploaded_at", { ascending: false }).order("upload_id").range(start, end);
-    if (period) query = query.eq("period_month", period);
-    return query;
+  const fallback = await prisma.c2_upload_history_logs.findMany({
+    where: period ? { period_month: period } : undefined,
+    orderBy: [{ uploaded_at: "desc" }, { upload_id: "asc" }],
   });
+  return serializeRows(fallback);
 }
 
-// Fungsi sum yang aman: bila kolom bernilai null, undefined, atau "", otomatis dianggap 0
 function sum(rows: Row[], field: string) {
   let cents = 0;
   for (const row of rows) {
@@ -304,33 +388,38 @@ function kpis(rows: Row[]) {
 
 export const me = api(async (request) => {
   const session = await authorize(request);
-  return ok({ id: session.user.id, name: session.user.user_metadata?.full_name || session.user.email || session.user.id,
-    role: session.role, canValidate: canValidate(session.role), canDelete: canDeleteEvidence(session.role) });
+  return ok({
+    id: session.user.id,
+    name: actorNameOf(session, session.user.id),
+    role: session.role,
+    canValidate: canValidate(session.role),
+    canDelete: canDeleteEvidence(session.role),
+  });
 });
 
 export const periods = api(async (request) => {
-  const session = await authorize(request);
-  const db = getDb(session);
+  await authorize(request);
 
-  const rows = await allRows((start, end) =>
-    db.from("vw_c2_company_monthly_summary_v2").select("periode,customer_code").order("periode").order("customer_code").range(start, end)
-  );
+  const viewRows = await prisma.$queryRaw<{ periode: string }[]>`
+    SELECT DISTINCT periode FROM public.vw_c2_company_monthly_summary_v2 ORDER BY periode ASC
+  `;
+  let values = [...new Set(viewRows.map((row) => String(row.periode)).filter(Boolean))];
 
-  let values = [...new Set(rows.map((row) => String(row.periode)).filter(Boolean))];
-
-  // Fallback 1: Ambil langsung dari tabel c2_monthly_cost_records jika view kosong
   if (!values.length) {
-    const rawRecords = await allRows((start, end) =>
-      db.from("c2_monthly_cost_records").select("periode").order("periode").range(start, end)
-    );
+    const rawRecords = await prisma.c2_monthly_cost_records.findMany({
+      distinct: ["periode"],
+      select: { periode: true },
+      orderBy: { periode: "asc" },
+    });
     values = [...new Set(rawRecords.map((r) => String(r.periode)).filter(Boolean))];
   }
 
-  // Fallback 2: Ambil dari c2_period_validations
   if (!values.length) {
-    const valRows = await allRows((start, end) =>
-      db.from("c2_period_validations").select("periode").order("periode").range(start, end)
-    );
+    const valRows = await prisma.c2_period_validations.findMany({
+      distinct: ["periode"],
+      select: { periode: true },
+      orderBy: { periode: "asc" },
+    });
     values = [...new Set(valRows.map((r) => String(r.periode)).filter(Boolean))];
   }
 
@@ -348,56 +437,45 @@ export const periods = api(async (request) => {
 });
 
 export const dashboard = api(async (request) => {
-  const session = await authorize(request);
-  const db = getDb(session);
+  await authorize(request);
   const { period, company } = filters(request);
-  const [rows, state] = await Promise.all([companies(db, period!, company), validation(db, period!)]);
+  const [rows, state] = await Promise.all([companies(period!, company), validation(period!)]);
   return ok({ companies: rows, kpis: kpis(rows), validation: state });
 });
 
 export const customerList = api(async (request) => {
-  const session = await authorize(request);
-  const db = getDb(session);
+  await authorize(request);
   const { period, company } = filters(request);
-  const [summary, details] = await Promise.all([companies(db, period!, company), records(db, period!, company)]);
+  const [summary, details] = await Promise.all([companies(period!, company), records(period!, company)]);
   return ok({ companies: summary, records: details });
 });
 
 export const taxTracing = api(async (request) => {
-  const session = await authorize(request);
-  const db = getDb(session);
+  await authorize(request);
   const { period, company, dest } = filters(request);
+  const compFilter = companySqlFilter(company);
+  const destFilter = dest !== "ALL" ? Prisma.sql`AND dest = ${dest}` : Prisma.empty;
 
-  // 1. Coba ambil dari vw_c2_company_tax_tracing_v2
-  let rows = await allRows((start, end) => {
-    let query = db
-      .from("vw_c2_company_tax_tracing_v2")
-      .select("*")
-      .eq("periode", period!)
-      .order("customer_code")
-      .range(start, end);
-    if (company !== "ALL") query = query.eq(companyField(company), company);
-    if (dest !== "ALL") query = query.eq("dest", dest);
-    return query;
-  });
+  let rows = serializeRows(
+    await prisma.$queryRaw<Row[]>`
+      SELECT * FROM public.vw_c2_company_tax_tracing_v2
+      WHERE periode = ${period!} ${compFilter} ${destFilter}
+      ORDER BY customer_code ASC
+    `
+  );
 
-  // 2. Fallback ke view v1 hanya jika dest === "ALL" (karena view v1 tidak punya kolom dest)
   if (!rows.length && dest === "ALL") {
-    rows = await allRows((start, end) => {
-      let query = db
-        .from("vw_c2_company_tax_tracing")
-        .select("*")
-        .eq("periode", period!)
-        .order("customer_code")
-        .range(start, end);
-      if (company !== "ALL") query = query.eq(companyField(company), company);
-      return query;
-    });
+    rows = serializeRows(
+      await prisma.$queryRaw<Row[]>`
+        SELECT * FROM public.vw_c2_company_tax_tracing
+        WHERE periode = ${period!} ${compFilter}
+        ORDER BY customer_code ASC
+      `
+    );
   }
 
-  const details = await records(db, period!, company, dest);
+  const details = await records(period!, company, dest);
 
-  // 3. Fallback ketiga: Agregasi langsung dari tabel transaksi c2_monthly_cost_records bila view kosong
   if (!rows.length && details.length > 0) {
     const groupMap = new Map<string, Row>();
     for (const r of details) {
@@ -431,7 +509,6 @@ export const taxTracing = api(async (request) => {
     rows = [...groupMap.values()];
   }
 
-  // Sanitasi setiap baris agar tidak ada field bernilai null atau undefined
   for (const r of rows) {
     r.total_sub_total = Number(r.total_sub_total ?? r.sub_total ?? 0);
     r.total_vat_11 = Number(r.total_vat_11 ?? r.vat_amount ?? 0);
@@ -482,20 +559,24 @@ export const taxTracing = api(async (request) => {
 });
 
 export const evidenceHistory = api(async (request) => {
-  const session = await authorize(request);
-  const db = getDb(session);
-  return ok(await history(db, filters(request, false).period));
+  await authorize(request);
+  return ok(await history(filters(request, false).period));
 });
 
 export async function evidenceDetail(request: Request, uploadId: string) {
   return api(async (req) => {
-    const session = await authorize(req);
-    const db = getDb(session);
+    await authorize(req);
     const id = uuid(uploadId);
-    const result = await db.from("vw_c2_evidence_history_v2").select("*").eq("upload_id", id).maybeSingle();
-    check(result.error);
-    if (!result.data) throw new ApiError(404, "Evidence Company Sales Report tidak ditemukan.");
-    return ok({ evidence: result.data, records: await records(db, result.data.period_month, "ALL", "ALL", id) });
+    const rows = serializeRows(
+      await prisma.$queryRaw<Row[]>`
+        SELECT * FROM public.vw_c2_evidence_history_v2
+        WHERE upload_id = ${id}::uuid
+        LIMIT 1
+      `
+    );
+    const evidence = rows[0];
+    if (!evidence) throw new ApiError(404, "Evidence Company Sales Report tidak ditemukan.");
+    return ok({ evidence, records: await records(String(evidence.period_month), "ALL", "ALL", id) });
   })(request);
 }
 
@@ -508,26 +589,41 @@ export async function deleteEvidence(request: Request, uploadId: string) {
   return api(async (req) => {
     const session = await authorize(req, "delete");
     const id = uuid(uploadId);
-    const db = service(session);
-    const existing = await db.from("vw_c2_evidence_history_v2").select("period_month").eq("upload_id", id).maybeSingle();
-    check(existing.error);
-    if (!existing.data) throw new ApiError(404, "Evidence Company Sales Report tidak ditemukan.");
-    await unlocked(db, existing.data.period_month);
-    const result = await db.rpc("c2_delete_upload", { p_upload_id: id, p_actor_id: session.user.id });
-    check(result.error);
-    const path = storagePath(result.data?.file_path);
+    const storage = storageClient(session);
+
+    const existingRows = await prisma.$queryRaw<{ period_month: string }[]>`
+      SELECT period_month FROM public.vw_c2_evidence_history_v2
+      WHERE upload_id = ${id}::uuid
+      LIMIT 1
+    `;
+    const existing = existingRows[0];
+    if (!existing) throw new ApiError(404, "Evidence Company Sales Report tidak ditemukan.");
+    await unlocked(existing.period_month);
+
+    const rpcRows = await prisma.$queryRaw<{ result: Row }[]>`
+      SELECT public.c2_delete_upload(
+        ${id}::uuid,
+        ${session.user.id}::uuid,
+        ${session.role}::text
+      ) AS result
+    `;
+    const resultData = (rpcRows[0]?.result ?? {}) as Row;
+
+    const path = storagePath(resultData.file_path);
     let warning: string | null = null;
     if (path) {
-      const removed = await db.storage.from(BUCKET).remove([path]);
+      const removed = await storage.storage.from(BUCKET).remove([path]);
       if (removed.error) warning = "Data dan audit penghapusan telah tersimpan; berkas Storage gagal dibersihkan. Administrator perlu menghapus objek yang tercatat di audit.";
-    } else warning = "Data dan audit penghapusan telah tersimpan; lokasi berkas lama tidak berada dalam bucket revisi dan perlu diperiksa administrator.";
-    return ok({ ...result.data, warning });
+    } else {
+      warning = "Data dan audit penghapusan telah tersimpan; lokasi berkas lama tidak berada dalam bucket revisi dan perlu diperiksa administrator.";
+    }
+    return ok({ ...resultData, warning });
   })(request);
 }
 
 export const upload = api(async (request) => {
   const session = await authorize(request);
-  const db = service(session);
+  const storage = storageClient(session);
   const declaredLength = Number(request.headers.get("content-length"));
   if (declaredLength > MAX_BYTES + 1024 * 1024) throw new ApiError(413, "Ukuran berkas maksimum 25 MB.");
   const form = await request.formData();
@@ -543,23 +639,43 @@ export const upload = api(async (request) => {
   let parsed: Awaited<ReturnType<typeof parseCompanySalesReport>>;
   try { parsed = await parseCompanySalesReport(bytes, file.name, requestedPeriod); }
   catch (error) { throw new ApiError(422, error instanceof Error ? error.message : "Isi Company Sales Report tidak valid."); }
-  await unlocked(db, parsed.period);
+
+  await unlocked(parsed.period);
+  await validateCompaniesAgainstA1(parsed.rows);
+
   const hash = createHash("sha256").update(bytes).digest("hex");
-  const duplicate = await db.from("c2_upload_history_logs").select("upload_id").eq("period_month", parsed.period).eq("file_sha256", hash).maybeSingle();
-  check(duplicate.error);
-  if (duplicate.data) throw new ApiError(409, "Berkas yang sama sudah disimpan untuk periode ini.");
+  const duplicate = await prisma.c2_upload_history_logs.findFirst({
+    where: { period_month: parsed.period, file_sha256: hash },
+    select: { upload_id: true },
+  });
+  if (duplicate) throw new ApiError(409, "Berkas yang sama sudah disimpan untuk periode ini.");
+
   const draftId = randomUUID();
   const filename = file.name.replace(/[^\p{L}\p{N}._ -]/gu, "_").replace(/^\.+/, "").slice(-200) || `company_sales_report.${ext}`;
   const path = `${session.user.id}/${draftId}/${filename}`;
-  const stored = await db.storage.from(BUCKET).upload(path, bytes, { contentType: ext === "csv" ? "text/csv" : accepted[0], upsert: false });
+  const stored = await storage.storage.from(BUCKET).upload(path, bytes, { contentType: ext === "csv" ? "text/csv" : accepted[0], upsert: false });
   if (stored.error) throw new ApiError(503, `Berkas gagal disimpan ke Storage: ${stored.error.message}`);
-  const draft = await db.from("c2_upload_drafts").insert({ draft_id: draftId, owner_id: session.user.id, file_name: filename, file_size_bytes: file.size,
-    file_path: path, file_sha256: hash, period_month: parsed.period, row_count: parsed.rows.length, status: "PENDING" });
-  if (draft.error) {
-    const cleanup = await db.storage.from(BUCKET).remove([path]);
+
+  try {
+    await prisma.c2_upload_drafts.create({
+      data: {
+        draft_id: draftId,
+        owner_id: session.user.id,
+        file_name: filename,
+        file_size_bytes: BigInt(file.size),
+        file_path: path,
+        file_sha256: hash,
+        period_month: parsed.period,
+        row_count: parsed.rows.length,
+        status: "PENDING",
+      },
+    });
+  } catch (err) {
+    const cleanup = await storage.storage.from(BUCKET).remove([path]);
     if (cleanup.error) console.error("C2 orphan draft cleanup failed:", draftId);
-    check(draft.error);
+    throw err;
   }
+
   return ok({ draftId, upload_id: draftId, period: parsed.period, records: parsed.rows, headers: parsed.headers, totals: parsed.totals, warnings: parsed.warnings }, 201);
 });
 
@@ -568,34 +684,44 @@ export const confirmUpload = api(async (request) => {
   const payload = await body(request);
   if (payload.records || payload.rows || payload.transactions) throw new ApiError(400, "Konfirmasi hanya menerima ID draft; rincian dibaca ulang dari berkas server.");
   const id = uuid(payload.draftId ?? payload.upload_id);
-  const db = service(session);
-  const result = await db.from("c2_upload_drafts").select("*").eq("draft_id", id).eq("owner_id", session.user.id).maybeSingle();
-  check(result.error);
-  const draft = result.data;
+  const storage = storageClient(session);
+
+  const draft = await prisma.c2_upload_drafts.findFirst({
+    where: { draft_id: id, owner_id: session.user.id },
+  });
   if (!draft) throw new ApiError(404, "Draft milik akun ini tidak ditemukan.");
   if (draft.status === "COMMITTED") return ok({ upload_id: draft.committed_upload_id, inserted_rows: draft.row_count, already_committed: true });
-  await unlocked(db, draft.period_month);
+
+  await unlocked(draft.period_month);
   const path = storagePath(draft.file_path);
   if (!path || !path.startsWith(`${session.user.id}/${id}/`)) throw new ApiError(409, "Lokasi berkas draft tidak sesuai pemilik.");
-  const downloaded = await db.storage.from(BUCKET).download(path);
+  const downloaded = await storage.storage.from(BUCKET).download(path);
   if (downloaded.error || !downloaded.data) throw new ApiError(503, "Berkas draft tidak dapat dibaca dari Storage.");
   if (downloaded.data.size !== Number(draft.file_size_bytes) || downloaded.data.size > MAX_BYTES) throw new ApiError(409, "Ukuran berkas draft berubah.");
   const bytes = Buffer.from(await downloaded.data.arrayBuffer());
   if (createHash("sha256").update(bytes).digest("hex") !== draft.file_sha256) throw new ApiError(409, "Hash berkas draft tidak sesuai pratinjau.");
+
   let parsed: Awaited<ReturnType<typeof parseCompanySalesReport>>;
   try { parsed = await parseCompanySalesReport(bytes, draft.file_name, draft.period_month); }
   catch (error) { throw new ApiError(422, error instanceof Error ? error.message : "Berkas draft tidak valid."); }
   if (parsed.rows.length !== draft.row_count || parsed.period !== draft.period_month) throw new ApiError(409, "Isi draft tidak sesuai pratinjau.");
-  const committed = await db.rpc("c2_commit_upload", { p_draft_id: id, p_rows: parsed.rows });
-  check(committed.error);
-  return ok(committed.data);
+
+  const actorName = actorNameOf(session, "Pengguna");
+  const rpcRows = await prisma.$queryRaw<{ result: Row }[]>`
+    SELECT public.c2_commit_upload(
+      ${id}::uuid,
+      ${JSON.stringify(parsed.rows)}::jsonb,
+      ${actorName}::text,
+      ${session.role}::text
+    ) AS result
+  `;
+  return ok(rpcRows[0]?.result ?? null);
 });
 
 export const validationSummary = api(async (request) => {
-  const session = await authorize(request);
-  const db = getDb(session);
+  await authorize(request);
   const { period } = filters(request);
-  const [state, rows, uploads] = await Promise.all([validation(db, period!), companies(db, period!), history(db, period!)]);
+  const [state, rows, uploads] = await Promise.all([validation(period!), companies(period!), history(period!)]);
   return ok({ validation: state, companies: rows, totals: kpis(rows), history: uploads });
 });
 
@@ -604,24 +730,35 @@ export const validatePeriod = api(async (request) => {
   const payload = await body(request);
   const period = periodValue(payload.period);
   const notes = textParam(payload.notes, "Catatan validasi", 1000, true);
-  const db = service(session);
-  await unlocked(db, period);
-  const result = await db.rpc("c2_validate_period", { p_period: period, p_notes: notes, p_actor_id: session.user.id });
-  check(result.error);
-  return ok(result.data);
+  await unlocked(period);
+
+  const actorName = actorNameOf(session, "Manager");
+  const rpcRows = await prisma.$queryRaw<{ result: Row }[]>`
+    SELECT public.c2_validate_period(
+      ${period}::text,
+      ${notes}::text,
+      ${session.user.id}::uuid,
+      ${actorName}::text,
+      ${session.role}::text
+    ) AS result
+  `;
+  return ok(rpcRows[0]?.result ?? null);
 });
 
 export const validationAudit = api(async (request) => {
-  const session = await authorize(request);
-  const db = getDb(session);
+  await authorize(request);
   const { period } = filters(request);
-  return ok(await allRows((start, end) => db.from("c2_validation_audit_logs").select("*").eq("periode", period!).order("action_timestamp", { ascending: false }).order("log_id").range(start, end)));
+  const rows = await prisma.c2_validation_audit_logs.findMany({
+    where: { periode: period! },
+    orderBy: [{ action_timestamp: "desc" }, { log_id: "asc" }],
+  });
+  return ok(serializeRows(rows));
 });
 
-async function reportData(db: SupabaseClient, period: string, company: string) {
-  const state = await validation(db, period);
+async function reportData(period: string, company: string) {
+  const state = await validation(period);
   if (state?.is_validated !== true) throw new ApiError(409, "Laporan hanya tersedia untuk periode yang telah divalidasi.");
-  const [rows, uploads, details] = await Promise.all([companies(db, period, company), history(db, period), records(db, period, company)]);
+  const [rows, uploads, details] = await Promise.all([companies(period, company), history(period), records(period, company)]);
   if (!rows.length) throw new ApiError(404, "Data laporan untuk filter ini tidak ditemukan.");
   let evidence = uploads;
   if (company !== "ALL") {
@@ -632,57 +769,74 @@ async function reportData(db: SupabaseClient, period: string, company: string) {
 }
 
 export const reportPreview = api(async (request) => {
-  const session = await authorize(request);
-  const db = getDb(session);
+  await authorize(request);
   const { period, company } = filters(request);
-  return ok(await reportData(db, period!, company));
+  return ok(await reportData(period!, company));
 });
 
 export const reportExport = api(async (request) => {
   const session = await authorize(request);
   const { period, company } = filters(request);
-  const db = service(session);
-  const data = await reportData(db, period!, company);
+  const data = await reportData(period!, company);
   const buffer = await buildCostWorkbook(data);
-  const entry = await db.from("c2_report_history").insert({ report_type: "Monthly Cost 3-Sheet Financial Report", periode: period,
-    company_filter: company, data_summary: `${data.companies.length} perusahaan`, generated_by: session.user.user_metadata?.full_name || session.user.email || session.user.id,
-    generated_by_user_id: session.user.id, status: "Siap" });
-  check(entry.error);
+  await prisma.c2_report_history.create({
+    data: {
+      report_type: "Monthly Cost 3-Sheet Financial Report",
+      periode: period!,
+      company_filter: company,
+      data_summary: `${data.companies.length} perusahaan`,
+      generated_by: actorNameOf(session, session.user.id),
+      generated_by_user_id: session.user.id,
+      status: "Siap",
+    },
+  });
   const filename = `company-sales-report-${period!.replace(/ /g, "-")}.xlsx`;
-  return new Response(new Uint8Array(buffer), { headers: {
-    "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "Content-Disposition": `attachment; filename="${filename}"`, "Cache-Control": "private, no-store",
-  } });
+  return new Response(new Uint8Array(buffer), {
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "private, no-store",
+    },
+  });
 });
 
 export const reportHistory = api(async (request) => {
-  const session = await authorize(request);
-  const db = getDb(session);
+  await authorize(request);
   const { period } = filters(request, false);
-  return ok(await allRows((start, end) => {
-    let query = db.from("c2_report_history").select("*").order("created_at", { ascending: false }).order("report_id").range(start, end);
-    if (period) query = query.eq("periode", period);
-    return query;
-  }));
+  const rows = await prisma.c2_report_history.findMany({
+    where: period ? { periode: period } : undefined,
+    orderBy: [{ created_at: "desc" }, { report_id: "asc" }],
+  });
+  return ok(serializeRows(rows));
 });
 
 export const reportCsvExport = api(async (request) => {
   const session = await authorize(request);
   const { period, company } = filters(request);
-  const db = service(session);
-  const data = await reportData(db, period!, company);
+  const data = await reportData(period!, company);
   const details = data.records;
   let buffer: Buffer;
   try { buffer = await buildCostCsv(details, period!); }
   catch (error) { throw new ApiError(422, error instanceof Error ? error.message : "Format rincian CSV tidak valid."); }
-  const entry = await db.from("c2_report_history").insert({ report_type: "Company Sales Report CSV (14 Columns)", periode: period,
-    company_filter: company, data_summary: `${details.length} rincian`, generated_by: session.user.user_metadata?.full_name || session.user.email || session.user.id,
-    generated_by_user_id: session.user.id, status: "Siap" });
-  check(entry.error);
+  await prisma.c2_report_history.create({
+    data: {
+      report_type: "Company Sales Report CSV (14 Columns)",
+      periode: period!,
+      company_filter: company,
+      data_summary: `${details.length} rincian`,
+      generated_by: actorNameOf(session, session.user.id),
+      generated_by_user_id: session.user.id,
+      status: "Siap",
+    },
+  });
   const filename = `company-sales-report-${period!.replace(/ /g, "-")}.csv`;
-  return new Response(new Uint8Array(buffer), { headers: {
-    "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${filename}"`, "Cache-Control": "private, no-store",
-  } });
+  return new Response(new Uint8Array(buffer), {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "private, no-store",
+    },
+  });
 });
 
 export const retired = api(async (request) => {

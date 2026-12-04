@@ -125,7 +125,7 @@ function ReportContentSkeleton() {
       role="status"
       aria-busy="true"
       aria-label={isEn ? "Loading report" : "Memuat laporan"}
-      className="space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
+      className="space-y-6 animate-[pulse_0.9s_ease-in-out_infinite]"
     >
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center justify-between gap-3">
@@ -287,19 +287,19 @@ export default function ReportPage() {
         />
       )}
 
-      {/* Header & Filter langsung tampil agar LCP < 0,2 detik */}
-      <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
-        <div>
+      {/* Header disamakan persis dengan Tax Component Tracing */}
+      <div className="-mt-4 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
             {isEn ? "Report" : "Laporan"}
           </h1>
-          <p className="mt-1 text-sm font-medium text-slate-700 sm:text-base">
+          <p className="mt-1 text-sm font-medium text-slate-600">
             {isEn
               ? "Generate and download Excel & CSV reports for analysis and audit"
-              : "Buat dan unduh laporan Excel untuk kebutuhan analisis dan audit"}
+              : "Buat dan unduh laporan Excel & CSV untuk kebutuhan analisis dan audit"}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="mt-0.5 flex shrink-0 flex-wrap gap-2">
           {(["xlsx", "csv"] as const).map((format) => (
             <button
               key={format}

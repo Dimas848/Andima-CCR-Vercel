@@ -34,27 +34,38 @@ const colors = [
   "#65a30d",
 ];
 
-function DashboardContentSkeleton() {
+function DashboardFullSkeleton() {
   const { isEn } = useLang();
   return (
     <div
       role="status"
       aria-busy="true"
       aria-label={isEn ? "Loading dashboard" : "Memuat beranda"}
-      className="space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
+      className="space-y-6 animate-[pulse_0.9s_ease-in-out_infinite]"
     >
-      {/* Badge Status & Periode */}
+      {/* Skeleton Bar Filter */}
+      <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="h-10 w-44 rounded-lg bg-slate-200" />
+            <div className="h-10 w-52 rounded-lg bg-slate-200/80" />
+          </div>
+          <div className="h-9 w-24 rounded-lg bg-slate-200/80" />
+        </div>
+      </div>
+
+      {/* Skeleton Badge Status & Periode */}
       <div className="flex items-center gap-3">
         <div className="h-6 w-32 rounded-md bg-slate-200" />
         <div className="h-4 w-28 rounded bg-slate-200/80" />
       </div>
 
-      {/* 6 Tile KPI (3 kolom x 2 baris) */}
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+      {/* Skeleton 6 Kartu KPI (3 kolom x 2 baris) */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }).map((_, i) => (
           <div
             key={i}
-            className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)]"
+            className="rounded-xl border border-slate-200/80 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.04)]"
           >
             <div className="h-3.5 w-36 rounded bg-slate-200/80" />
             <div className="mt-3 h-7 w-40 rounded bg-slate-200" />
@@ -63,7 +74,7 @@ function DashboardContentSkeleton() {
         ))}
       </div>
 
-      {/* Grid 2 Kolom Grafik */}
+      {/* Skeleton Grid 2 Kolom Grafik */}
       <div className="grid gap-5 xl:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-4 h-5 w-48 rounded bg-slate-200" />
@@ -124,7 +135,7 @@ export default function DashboardPage() {
   );
 
   const data = all.data;
-  const isLoading = filter.loading || all.loading;
+  const showSkeleton = (!filter.period && filter.loading) || all.loading;
   const errorMsg = filter.error || all.error;
 
   const allCompanies = useMemo(() => data?.companies ?? [], [data?.companies]);
@@ -181,8 +192,8 @@ export default function DashboardPage() {
       detail: isEn ? "Tax calculation basis" : "Basis perhitungan pajak",
     },
     {
-      label: isEn ? "VAT (11%)" : "PPN (11%)",
-      value: money(vat11),
+      label: isEn ? "VAT (11% + 1.1%)" : "PPN (11% + 1,1%)",
+      value: money(vat11 + vat1_1),
       detail: isEn ? "Value-Added Tax" : "Pajak Pertambahan Nilai",
     },
     {
@@ -211,42 +222,42 @@ export default function DashboardPage() {
 
   return (
     <Workspace title="" description="">
-      {/* Header langsung tampil (tidak menunggu API) agar LCP < 1 detik */}
-      <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
-        <div>
+      {/* Header disamakan persis dengan Tax Component Tracing (tidak ikut skeleton) */}
+      <div className="-mt-4 flex items-start justify-between gap-4">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
             {isEn ? "Dashboard" : "Beranda"}
           </h1>
-          <p className="mt-1 text-sm font-medium text-slate-700">
+          <p className="mt-1 text-sm font-medium text-slate-600">
             {isEn
               ? "Summary of monthly cost and tax performance"
               : "Ringkasan kinerja biaya dan pajak bulanan"}
           </p>
         </div>
-        <Link href="/data-upload" className={buttonClass}>
+        <Link href="/data-upload" className={`${buttonClass} mt-0.5 shrink-0`}>
           {isEn ? "Upload Sales Report" : "Unggah Laporan Penjualan"}
         </Link>
       </div>
 
-      <Filters
-        {...filter}
-        loading={isLoading}
-        onPeriod={filter.setPeriod}
-        company={company}
-        companies={allCompanies}
-        onCompany={setCompany}
-        refresh={() => {
-          filter.reload();
-          all.reload();
-        }}
-      />
-
       {errorMsg && <LoadState loading={false} error={errorMsg} onRetry={all.reload} />}
 
-      {isLoading && !errorMsg ? (
-        <DashboardContentSkeleton />
+      {showSkeleton && !errorMsg ? (
+        <DashboardFullSkeleton />
       ) : (
         <>
+          <Filters
+            {...filter}
+            loading={showSkeleton}
+            onPeriod={filter.setPeriod}
+            company={company}
+            companies={allCompanies}
+            onCompany={setCompany}
+            refresh={() => {
+              if (!filter.period) filter.reload();
+              all.reload();
+            }}
+          />
+
           {!filter.period && !errorMsg && (
             <Notice>
               {isEn
@@ -262,14 +273,15 @@ export default function DashboardPage() {
                 <span className="font-medium text-slate-500">{formatPeriodLabel(filter.period, lang)}</span>
               </div>
 
-              <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {/* 6 Kartu KPI (ukuran & gaya sama persis dengan Tax Component Tracing) */}
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {kpiItems.map((item) => (
                   <div
                     key={item.label}
-                    className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)]"
+                    className="rounded-xl border border-slate-200/80 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)]"
                   >
                     <p className="text-xs font-medium text-slate-500">{item.label}</p>
-                    <p className="mt-2 text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+                    <p className="mt-2 text-xl font-bold tracking-tight text-[#102846] sm:text-2xl">
                       {item.value}
                     </p>
                     <p className="mt-1.5 text-[11px] text-slate-400">{item.detail}</p>

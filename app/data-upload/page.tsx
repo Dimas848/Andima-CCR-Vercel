@@ -13,7 +13,6 @@ import {
   HistoryTable,
   Modal,
   Status,
-  countRecordsIssues,
   buttonClass,
   secondaryClass,
   fieldClass,
@@ -86,6 +85,18 @@ function isFuturePeriod(periodStr: string): boolean {
   return ym > maxYm;
 }
 
+function readAmount(record: Record<string, unknown>, keys: string[]): number {
+  for (const key of keys) {
+    const raw = record[key];
+    if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+    if (typeof raw === "string" && raw.trim() !== "") {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return 0;
+}
+
 function translateServerError(text: string, isEn: boolean): string {
   if (!isEn) return text;
   return text
@@ -122,7 +133,7 @@ function UploadErrorNotice({ message, isEn }: { message: string; isEn: boolean }
 
     return (
       <Notice error>
-        <div className="space-y-2.5">
+        <div className="space-y-2.5 text-sm">
           <p className="font-semibold">{heading}:</p>
           {columns.length > 0 && (
             <ol className="columns-1 gap-x-8 space-y-1 sm:columns-2 lg:columns-3">
@@ -155,7 +166,7 @@ function UploadErrorNotice({ message, isEn }: { message: string; isEn: boolean }
   if (points.length > 1) {
     return (
       <Notice error>
-        <ul className="list-disc space-y-1 pl-5">
+        <ul className="list-disc space-y-1 pl-5 text-sm">
           {points.map((point, idx) => (
             <li key={idx}>{point}.</li>
           ))}
@@ -273,7 +284,7 @@ export default function DataUploadPage() {
       setError(
         isEn
           ? `Period ${displayLabel} has not started yet. Data uploads are only allowed up to the current month (${maxAllowedLabel}).`
-          : `Kalender ${displayLabel} belum berjalan. Unggahan data hanya diizinkan maksimal sampai bulan berjalan (${maxAllowedLabel}).`
+          : `Periode ${displayLabel} belum berjalan. Unggahan data hanya diizinkan maksimal sampai bulan berjalan (${maxAllowedLabel}).`
       );
       return;
     }
@@ -289,7 +300,7 @@ export default function DataUploadPage() {
       setError(
         isEn
           ? `Cannot upload data for a future month (${displayPeriod}). Maximum allowed period is ${maxAllowedLabel}.`
-          : `Tidak dapat mengunggah data untuk bulan mendatang (${displayPeriod}). Maksimal kalender yang diizinkan adalah ${maxAllowedLabel}.`
+          : `Tidak dapat mengunggah data untuk bulan mendatang (${displayPeriod}). Maksimal periode yang diizinkan adalah ${maxAllowedLabel}.`
       );
       return;
     }
@@ -327,13 +338,15 @@ export default function DataUploadPage() {
         setError(
           isEn
             ? `File rejected: File contents indicate a future month (${resDisplay}). Maximum allowed period is ${maxAllowedLabel}.`
-            : `Berkas ditolak: Isi berkas menunjukkan bulan mendatang (${resDisplay}). Maksimal kalender yang diizinkan adalah ${maxAllowedLabel}.`
+            : `Berkas ditolak: Isi berkas menunjukkan bulan mendatang (${resDisplay}). Maksimal periode yang diizinkan adalah ${maxAllowedLabel}.`
         );
         return;
       }
       setDraft(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : isEn ? "Failed to generate preview." : "Pratinjau gagal dibuat.");
+      setError(
+        err instanceof Error ? err.message : isEn ? "Failed to generate preview." : "Pratinjau gagal dibuat."
+      );
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
@@ -354,18 +367,18 @@ export default function DataUploadPage() {
       const periodLabel = formatPeriodLabel(draft.period, lang);
       setNotice(
         isEn
-          ? `Saved successfully: ${totalRows} rows. Upload ID: ${saved.upload_id}. Upload timestamp is recorded in history.`
-          : `Penyimpanan berhasil: ${totalRows} baris. ID unggahan: ${saved.upload_id}. Waktu unggah tersedia pada riwayat.`
+          ? `Saved successfully: ${number(totalRows)} rows. Upload ID: ${saved.upload_id}. Upload timestamp is recorded in history.`
+          : `Penyimpanan berhasil: ${number(totalRows)} baris. ID unggahan: ${saved.upload_id}. Waktu unggah tercatat pada riwayat.`
       );
       setToastLines(
         isEn
           ? [
-              `You have successfully uploaded ${totalRows} rows for ${periodLabel}!`,
+              `You have successfully uploaded ${number(totalRows)} rows for ${periodLabel}!`,
               "Please check the upload history table for details.",
             ]
           : [
-              `Data sebanyak ${totalRows} baris untuk ${periodLabel} berhasil diunggah!`,
-              "Silakan periksa tabel riwayat unggahan untuk detailnya.",
+              `Data sebanyak ${number(totalRows)} baris untuk ${periodLabel} berhasil diunggah!`,
+              "Silakan periksa tabel riwayat unggahan untuk rinciannya.",
             ]
       );
       setDraft(null);
@@ -385,66 +398,51 @@ export default function DataUploadPage() {
     key: "sub_total" | "vat_amount" | "pph23_amount" | "others_cost" | "dip_iata_cost" | "total_cost"
   ) => draft?.records.reduce((total, row) => total + amount(row[key]), 0) ?? 0;
 
-  const draftIssueCount = draft ? countRecordsIssues(draft.records) : 0;
+  const draftVat1_1 =
+    draft?.records.reduce(
+      (total, row) =>
+        total + readAmount(row as unknown as Record<string, unknown>, ["vat_1_1", "vat_1_1_amount"]),
+      0
+    ) ?? 0;
+
+  const draftVatTotal = draftSum("vat_amount") + draftVat1_1;
+  const draftPph23Total = draftSum("pph23_amount");
+  const draftOthersTaxTotal = draftSum("others_cost");
+  const draftTotalTaxPaid = draftVatTotal + draftPph23Total + draftOthersTaxTotal;
 
   const draftKpiItems = draft
     ? [
         {
-          label: isEn ? "1. Total Companies" : "1. Total Perusahaan",
-          value: number(new Set(draft.records.map((row) => row.company_name)).size),
-          detail: isEn
-            ? `${number(draft.records.length)} valid transaction rows`
-            : `${number(draft.records.length)} baris transaksi valid`,
-          alert: false,
-        },
-        {
-          label: isEn ? "2. Tax Base (DPP)" : "2. DPP (Dasar Pengenaan Pajak)",
+          label: isEn ? "Tax Base (DPP)" : "DPP (Dasar Pengenaan Pajak)",
           value: money(draftSum("sub_total")),
           detail: isEn ? "Tax calculation basis" : "Basis perhitungan pajak",
-          alert: false,
         },
         {
-          label: isEn ? "3. VAT (11%)" : "3. PPN (VAT 11%)",
-          value: money(draftSum("vat_amount")),
+          label: isEn ? "VAT (11% + 1.1%)" : "PPN (11% + 1,1%)",
+          value: money(draftVatTotal),
           detail: isEn ? "Value-Added Tax" : "Pajak Pertambahan Nilai",
-          alert: false,
         },
         {
-          label: isEn ? "4. WHT PPh 23 (2%)" : "4. PPh 23 (2%)",
-          value: money(draftSum("pph23_amount")),
+          label: isEn ? "WHT PPh 23 (2%)" : "PPh 23 (2%)",
+          value: money(draftPph23Total),
           detail: isEn ? "Withheld by customer" : "Dipungut oleh pelanggan",
-          alert: false,
         },
         {
-          label: isEn ? "5. Others" : "5. Lain-lain",
-          value: money(draftSum("others_cost")),
-          detail: isEn ? "PPh 22 / PPh 26 / other costs" : "PPh 22 / PPh 26 / biaya lain",
-          alert: false,
+          label: isEn ? "Others Tax" : "Pajak Lainnya",
+          value: money(draftOthersTaxTotal),
+          detail: isEn ? "PPh 22 / PPh 26 / other taxes" : "PPh 22 / PPh 26 / pajak lainnya",
         },
         {
-          label: "6. DIP IATA",
+          label: "DIP IATA",
           value: money(draftSum("dip_iata_cost")),
           detail: isEn ? "IATA organization fees" : "Biaya organisasi IATA",
-          alert: false,
         },
         {
-          label: isEn ? "7. Total Monthly Cost" : "7. Total Biaya Bulanan",
-          value: money(draftSum("total_cost")),
-          detail: isEn ? "Accumulation of all costs" : "Akumulasi seluruh biaya",
-          alert: false,
-        },
-        {
-          label: isEn ? "8. Total Issues" : "8. Total Kendala",
-          value: `${number(draftIssueCount)} ${isEn ? "Issues" : "Kendala"}`,
-          detail:
-            draftIssueCount > 0
-              ? isEn
-                ? "Review required in details"
-                : "Perlu pemeriksaan pada rincian"
-              : isEn
-              ? "All transactions valid"
-              : "Seluruh transaksi sesuai",
-          alert: draftIssueCount > 0,
+          label: isEn ? "Total Tax Paid" : "Total Pajak Dibayar",
+          value: money(draftTotalTaxPaid),
+          detail: isEn
+            ? "VAT 11% + VAT 1.1% + WHT + Others Tax"
+            : "PPN 11% + PPN 1,1% + PPh 23 + Pajak Lainnya",
         },
       ]
     : [];
@@ -459,19 +457,19 @@ export default function DataUploadPage() {
         />
       )}
 
-      {/* Header, Filter & Kalender langsung tampil untuk LCP < 0,1s dan CLS = 0,00 */}
-      <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
-        <div>
+      {/* Header disamakan persis dengan Tax Component Tracing */}
+      <div className="-mt-4 flex items-start justify-between gap-4">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
             {isEn ? "Data Upload" : "Unggah Data"}
           </h1>
-          <p className="mt-1 text-sm font-medium text-slate-700 sm:text-base">
+          <p className="mt-1 text-sm font-medium text-slate-600">
             {isEn
               ? "Import monthly cost data via CSV or Excel"
               : "Impor data biaya bulanan melalui CSV atau Excel"}
           </p>
         </div>
-        <Link href="/evidence" className={buttonClass}>
+        <Link href="/evidence" className={`${buttonClass} mt-0.5 shrink-0`}>
           {isEn ? "View Evidence" : "Lihat Bukti Dokumen"}
         </Link>
       </div>
@@ -491,7 +489,7 @@ export default function DataUploadPage() {
       <Card title={isEn ? "Calendar" : "Kalender"}>
         <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
           <label htmlFor="report-calendar-month" className="text-xs font-semibold text-slate-600">
-            {isEn ? "Report calendar" : "Kalender laporan"}
+            {isEn ? "Report calendar" : "Periode laporan"}
             <input
               id="report-calendar-month"
               name="report_calendar"
@@ -506,10 +504,9 @@ export default function DataUploadPage() {
             />
           </label>
 
-          {/* Tinggi tetap (min-h-[54px]) dengan skeleton saat loading */}
-          <div className="flex min-h-[54px] flex-col items-end justify-end text-sm text-slate-500">
+          <div className="flex min-h-[54px] flex-col items-end justify-end text-xs font-medium text-slate-600">
             {isInitialLoading ? (
-              <div className="animate-[pulse_1.2s_ease-in-out_infinite] space-y-2">
+              <div className="animate-[pulse_0.9s_ease-in-out_infinite] space-y-2">
                 <div className="h-4 w-48 rounded bg-slate-200" />
                 <div className="ml-auto h-6 w-28 rounded-md bg-slate-200" />
               </div>
@@ -541,7 +538,6 @@ export default function DataUploadPage() {
           />
         )}
 
-        {/* Slot Notice langsung tampil dari frame 1 dengan tinggi tetap (LCP < 0,1s & CLS = 0) */}
         {isInitialLoading ? (
           <Notice>
             {isEn
@@ -552,19 +548,19 @@ export default function DataUploadPage() {
           <Notice error>
             {isEn
               ? `Period ${formatPeriodLabel(filter.period, lang)} has not started yet. Uploads for future months are locked (maximum allowed period: ${maxAllowedLabel}).`
-              : `Kalender ${formatPeriodLabel(filter.period, lang)} belum berjalan. Sistem mengunci unggahan untuk bulan mendatang (maksimal kalender yang diizinkan: ${maxAllowedLabel}).`}
+              : `Periode ${formatPeriodLabel(filter.period, lang)} belum berjalan. Sistem mengunci unggahan untuk bulan mendatang (maksimal periode yang diizinkan: ${maxAllowedLabel}).`}
           </Notice>
         ) : locked ? (
           <Notice>
             {isEn
               ? "This period has been validated and locked. New uploads cannot be saved to a locked period."
-              : "Kalender ini telah disahkan dan dikunci. Unggahan baru tidak dapat disimpan pada kalender yang sudah terkunci."}
+              : "Periode ini telah disahkan dan dikunci. Unggahan baru tidak dapat disimpan pada periode yang sudah terkunci."}
           </Notice>
         ) : (
           <Notice>
             {isEn
               ? "This period is open and ready to receive CSV or XLSX uploads."
-              : "Kalender ini masih terbuka dan siap menerima unggahan berkas CSV atau XLSX."}
+              : "Periode ini masih terbuka dan siap menerima unggahan berkas CSV atau XLSX."}
           </Notice>
         )}
 
@@ -592,12 +588,12 @@ export default function DataUploadPage() {
           }`}
         >
           <UploadCloud className="mx-auto mb-3 text-sky-700" size={36} />
-          <p className="font-semibold text-slate-800">
+          <p className="text-sm font-semibold text-slate-800">
             {isEn
               ? "Drag & drop your Company Sales Report file here"
               : "Tarik berkas Laporan Penjualan Perusahaan ke sini"}
           </p>
-          <p className="mb-4 mt-2 text-sm text-slate-500">
+          <p className="mb-4 mt-1.5 text-xs text-slate-500">
             {isEn
               ? "CSV or XLSX · max 25 MB · current or past months only"
               : "CSV atau XLSX · maksimal 25 MB · maksimal periode bulan ini"}
@@ -621,13 +617,13 @@ export default function DataUploadPage() {
           >
             {busy ? (isEn ? "Processing…" : "Memproses…") : isEn ? "Choose file" : "Pilih berkas"}
           </button>
-          <p className="mt-3 min-h-[20px] break-all text-sm font-medium text-slate-700">{fileName}</p>
+          <p className="mt-3 min-h-[20px] break-all text-xs font-medium text-slate-700">{fileName}</p>
         </div>
 
         <p className="mt-4 text-xs leading-relaxed text-slate-500">
           {isEn
-            ? "Required columns: Period, Job Number, Company, MAWB No., CW, Destination, Invoice Nominal, Tax Base (Sub Total), VAT (11%), WHT PPh 23, Others, DIP IATA, Total Cost, and Profit."
-            : "Kolom wajib: Kalender, Nomor Job, Perusahaan, No. MAWB, CW, Tujuan, Nominal Invoice, DPP (Sub Total), PPN (VAT 11%), PPh 23, Lain-lain, DIP IATA, Total Biaya, dan Keuntungan."}
+            ? "Required columns: Period, Job Number, Company, MAWB No., CW, Destination, Invoice Nominal, Tax Base (Sub Total), VAT (11% + 1.1%), WHT PPh 23, Others Tax, DIP IATA, Total Cost, and Profit."
+            : "Kolom wajib: Periode, Nomor Pekerjaan, Perusahaan, No. MAWB, CW, Destinasi, Nominal Faktur, DPP (Sub Total), PPN (11% + 1,1%), PPh 23, Pajak Lainnya, DIP IATA, Total Biaya, dan Keuntungan."}
         </p>
       </Card>
 
@@ -636,20 +632,15 @@ export default function DataUploadPage() {
 
       {draft && (
         <>
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          {/* 6 Kartu KPI Pratinjau (ukuran & gaya sama persis dengan Tax Component Tracing) */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {draftKpiItems.map((item) => (
               <div
                 key={item.label}
-                className={`rounded-xl border bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)] ${
-                  item.alert ? "border-rose-200 bg-rose-50/30" : "border-slate-100"
-                }`}
+                className="rounded-xl border border-slate-200/80 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)]"
               >
                 <p className="text-xs font-medium text-slate-500">{item.label}</p>
-                <p
-                  className={`mt-2 text-lg font-bold tracking-tight sm:text-xl ${
-                    item.alert ? "text-rose-600" : "text-slate-900"
-                  }`}
-                >
+                <p className="mt-2 text-xl font-bold tracking-tight text-[#102846] sm:text-2xl">
                   {item.value}
                 </p>
                 <p className="mt-1.5 text-[11px] text-slate-400">{item.detail}</p>
@@ -660,6 +651,7 @@ export default function DataUploadPage() {
           {draft.warnings?.map((warning, index) => (
             <Notice key={index}>{warning}</Notice>
           ))}
+
           <Card
             title={
               isEn
@@ -682,7 +674,7 @@ export default function DataUploadPage() {
         </>
       )}
 
-      <Card title={isEn ? "Calendar Upload History" : "Riwayat Unggahan Kalender"}>
+      <Card title={isEn ? "Period Upload History" : "Riwayat Unggahan Periode"}>
         <LoadState
           loading={isInitialLoading || history.loading}
           error={!isInitialLoading ? history.error : undefined}
@@ -706,14 +698,14 @@ export default function DataUploadPage() {
           <p className="text-sm leading-relaxed text-slate-700">
             {isEn ? (
               <>
-                Save <strong>{draft.records.length} rows</strong> from <strong>{fileName}</strong> for period{" "}
+                Save <strong>{number(draft.records.length)} rows</strong> from <strong>{fileName}</strong> for period{" "}
                 <strong>{formatPeriodLabel(draft.period, lang)}</strong>? Cost records and upload history will be
                 saved together.
               </>
             ) : (
               <>
-                Simpan <strong>{draft.records.length} baris</strong> dari <strong>{fileName}</strong> untuk
-                kalender <strong>{formatPeriodLabel(draft.period, lang)}</strong>? Data biaya dan riwayat unggahan
+                Simpan <strong>{number(draft.records.length)} baris</strong> dari <strong>{fileName}</strong> untuk
+                periode <strong>{formatPeriodLabel(draft.period, lang)}</strong>? Data biaya dan riwayat unggahan
                 akan disimpan bersama.
               </>
             )}

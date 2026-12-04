@@ -55,7 +55,7 @@ function ValidationContentSkeleton() {
       role="status"
       aria-busy="true"
       aria-label={isEn ? "Loading validation" : "Memuat validasi"}
-      className="space-y-6 animate-[pulse_1.2s_ease-in-out_infinite]"
+      className="space-y-6 animate-[pulse_0.9s_ease-in-out_infinite]"
     >
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center justify-between gap-3">
@@ -72,11 +72,11 @@ function ValidationContentSkeleton() {
       </div>
 
       {/* 6 Tile KPI (3 kolom x 2 baris) */}
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }).map((_, i) => (
           <div
             key={i}
-            className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)]"
+            className="rounded-xl border border-slate-200/80 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.04)]"
           >
             <div className="h-3.5 w-36 rounded bg-slate-200/80" />
             <div className="mt-3 h-7 w-40 rounded bg-slate-200" />
@@ -183,8 +183,8 @@ export default function ValidationPage() {
       detail: isEn ? "Tax calculation basis" : "Basis perhitungan pajak",
     },
     {
-      label: isEn ? "VAT (11%)" : "PPN (11%)",
-      value: money(vat11),
+      label: isEn ? "VAT (11% + 1.1%)" : "PPN (11% + 1,1%)",
+      value: money(vat11 + vat1_1),
       detail: isEn ? "Value-Added Tax" : "Pajak Pertambahan Nilai",
     },
     {
@@ -247,7 +247,7 @@ export default function ValidationPage() {
         >
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-sm font-extrabold uppercase tracking-wide text-emerald-950">
+              <p className="text-xs font-extrabold uppercase tracking-wide text-emerald-950">
                 {isEn ? "SUCCEED" : "BERHASIL"}
               </p>
               <p className="mt-1 text-sm font-medium text-emerald-800">
@@ -273,13 +273,13 @@ export default function ValidationPage() {
         </div>
       )}
 
-      {/* Header & Filter langsung tampil agar LCP < 0,2 detik */}
-      <div className="-mt-4 flex flex-wrap items-center justify-between gap-4">
-        <div>
+      {/* Header disamakan persis dengan Tax Component Tracing */}
+      <div className="-mt-4 flex items-start justify-between gap-4">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
             {isEn ? "Validation" : "Validasi"}
           </h1>
-          <p className="mt-1 text-sm font-medium text-slate-700 sm:text-base">
+          <p className="mt-1 text-sm font-medium text-slate-600">
             {isEn
               ? "Preview, verification, and locking of monthly transaction evidence"
               : "Pratinjau, verifikasi, dan penguncian bukti transaksi bulanan"}
@@ -386,7 +386,7 @@ export default function ValidationPage() {
                 ) : (
                   <div className="mt-4">
                     {user.loading ? (
-                      <div className="h-10 w-44 animate-[pulse_1.2s_ease-in-out_infinite] rounded-lg bg-slate-200" />
+                      <div className="h-10 w-44 animate-[pulse_0.9s_ease-in-out_infinite] rounded-lg bg-slate-200" />
                     ) : user.data?.canValidate ? (
                       <button
                         type="button"
@@ -410,15 +410,15 @@ export default function ValidationPage() {
                 )}
               </Card>
 
-              {/* 6 Tile KPI (3 kolom x 2 baris) */}
-              <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {/* 6 Kartu KPI (ukuran & gaya sama persis dengan Tax Component Tracing) */}
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {kpiItems.map((item) => (
                   <div
                     key={item.label}
-                    className="rounded-xl border border-slate-100 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)]"
+                    className="rounded-xl border border-slate-200/80 bg-white px-5 py-4 shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_4px_14px_rgba(15,23,42,0.08)]"
                   >
                     <p className="text-xs font-medium text-slate-500">{item.label}</p>
-                    <p className="mt-2 text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+                    <p className="mt-2 text-xl font-bold tracking-tight text-[#102846] sm:text-2xl">
                       {item.value}
                     </p>
                     <p className="mt-1.5 text-[11px] text-slate-400">{item.detail}</p>
